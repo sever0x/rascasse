@@ -44,72 +44,72 @@ public class ApiRetriever {
 	}
 
 	public List<Driver> getDriversBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/drivers" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/drivers" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<Weather> getWeatherBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/weather" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/weather" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<Stint> getStintsBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/stints" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/stints" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<RaceControlMessage> getRaceControlMessagesBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/race_control" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/race_control" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<Position> getPositionHistoryBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/position" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/position" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<Interval> getIntervalHistoryBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/intervals" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/intervals" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<Lap> getLapsBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/laps" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/laps" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<Pit> getPitStopsBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/pit" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/pit" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<StartingGridPosition> getStartingGridBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/starting_grid" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/starting_grid" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<SessionResult> getSessionResultBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/session_result" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/session_result" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<TeamRadioMessage> getTeamRadioMessagesBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/team_radio" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/team_radio" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<Overtake> getOvertakesBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/overtakes" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/overtakes" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<ChampionshipDriverStanding> getChampionshipDriverStandingsBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/championship_drivers" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/championship_drivers" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 
 	public List<ChampionshipTeamStanding> getChampionshipTeamStandingsBySession(Long sessionKey) {
-		return apiClient.get(BASE_URL + "/championship_teams" + QUERY + "&session_key=" + sessionKey, new ParameterizedTypeReference<>() {
+		return apiClient.get(BASE_URL + "/championship_teams" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
 	}
 }
