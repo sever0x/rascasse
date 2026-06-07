@@ -1,3 +1,7 @@
 spring:
   application:
     name: opentelemetry
+
+blob-store:
+  local:
+    root-directory: ./blob-store
