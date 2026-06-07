@@ -12,18 +12,21 @@ import io.github.sever0x.opentelemetry.loader.api.model.TeamRadioMessage;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.web.client.HttpClientErrorException;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @SpringBootApplication
 public class OpentelemetryApplication implements CommandLineRunner {
 
 	private static final DateTimeFormatter TIME_OF_DAY = DateTimeFormatter.ofPattern("HH:mm:ss");
+	private static final String NO_DATA = "  (no data for this session)";
 
 	private final ApiRetriever apiRetriever;
 
@@ -56,18 +59,35 @@ public class OpentelemetryApplication implements CommandLineRunner {
 		System.out.println(meeting.meetingName() + " - " + session.sessionName() + " (session_key=" + sessionKey + ")");
 		System.out.println("==========================================================");
 
-		printPitStops(apiRetriever.getPitStopsBySession(sessionKey), driverNames);
-		printStartingGrid(apiRetriever.getStartingGridBySession(sessionKey), driverNames);
-		printSessionResult(apiRetriever.getSessionResultBySession(sessionKey), driverNames);
-		printTeamRadio(apiRetriever.getTeamRadioMessagesBySession(sessionKey), driverNames);
-		printOvertakes(apiRetriever.getOvertakesBySession(sessionKey), driverNames);
-		printDriverStandings(apiRetriever.getChampionshipDriverStandingsBySession(sessionKey), driverNames);
-		printTeamStandings(apiRetriever.getChampionshipTeamStandingsBySession(sessionKey));
+		printPitStops(fetchSafely(() -> apiRetriever.getPitStopsBySession(sessionKey)), driverNames);
+		printStartingGrid(fetchSafely(() -> apiRetriever.getStartingGridBySession(sessionKey)), driverNames);
+		printSessionResult(fetchSafely(() -> apiRetriever.getSessionResultBySession(sessionKey)), driverNames);
+		printTeamRadio(fetchSafely(() -> apiRetriever.getTeamRadioMessagesBySession(sessionKey)), driverNames);
+		printOvertakes(fetchSafely(() -> apiRetriever.getOvertakesBySession(sessionKey)), driverNames);
+		printDriverStandings(fetchSafely(() -> apiRetriever.getChampionshipDriverStandingsBySession(sessionKey)), driverNames);
+		printTeamStandings(fetchSafely(() -> apiRetriever.getChampionshipTeamStandingsBySession(sessionKey)));
+	}
+
+	/**
+	 * OpenF1 returns 404 "No results found" instead of an empty array when a session has no rows
+	 * for an endpoint (e.g. starting grids are recorded against the qualifying session, not the race).
+	 * Treat that as "no data" rather than a failure.
+	 */
+	private <T> List<T> fetchSafely(Supplier<List<T>> fetch) {
+		try {
+			return fetch.get();
+		} catch (HttpClientErrorException.NotFound e) {
+			return List.of();
+		}
 	}
 
 	private void printPitStops(List<Pit> pitStops, Map<Integer, String> driverNames) {
 		System.out.println();
 		System.out.println("--- Pit stops (" + pitStops.size() + ") ---");
+		if (pitStops.isEmpty()) {
+			System.out.println(NO_DATA);
+			return;
+		}
 		pitStops.stream()
 				.sorted(Comparator.comparing(Pit::lapNumber, Comparator.nullsLast(Comparator.naturalOrder())))
 				.forEach(pit -> System.out.printf("  lap %-3d  %-4s  stop %-6s  lane %-6s%n",
@@ -78,6 +98,10 @@ public class OpentelemetryApplication implements CommandLineRunner {
 	private void printStartingGrid(List<StartingGridPosition> grid, Map<Integer, String> driverNames) {
 		System.out.println();
 		System.out.println("--- Starting grid (" + grid.size() + ") ---");
+		if (grid.isEmpty()) {
+			System.out.println(NO_DATA + " (grids are usually recorded against the qualifying session, not the race)");
+			return;
+		}
 		grid.stream()
 				.sorted(Comparator.comparing(StartingGridPosition::position, Comparator.nullsLast(Comparator.naturalOrder())))
 				.forEach(row -> System.out.printf("  P%-2d  %-4s  %s%n",
@@ -87,6 +111,10 @@ public class OpentelemetryApplication implements CommandLineRunner {
 	private void printSessionResult(List<SessionResult> results, Map<Integer, String> driverNames) {
 		System.out.println();
 		System.out.println("--- Session result (" + results.size() + ") ---");
+		if (results.isEmpty()) {
+			System.out.println(NO_DATA);
+			return;
+		}
 		results.stream()
 				.sorted(Comparator.comparing(SessionResult::position, Comparator.nullsLast(Comparator.naturalOrder())))
 				.forEach(result -> System.out.printf("  %-4s %-4s  %2d laps   gap %-9s  %5.1f pts%s%n",
@@ -97,6 +125,10 @@ public class OpentelemetryApplication implements CommandLineRunner {
 	private void printTeamRadio(List<TeamRadioMessage> messages, Map<Integer, String> driverNames) {
 		System.out.println();
 		System.out.println("--- Team radio (" + messages.size() + " total, showing first 5) ---");
+		if (messages.isEmpty()) {
+			System.out.println(NO_DATA);
+			return;
+		}
 		messages.stream()
 				.limit(5)
 				.forEach(radio -> System.out.printf("  %s  %-4s  %s%n",
@@ -106,6 +138,10 @@ public class OpentelemetryApplication implements CommandLineRunner {
 	private void printOvertakes(List<Overtake> overtakes, Map<Integer, String> driverNames) {
 		System.out.println();
 		System.out.println("--- Overtakes (" + overtakes.size() + " total, showing first 5) ---");
+		if (overtakes.isEmpty()) {
+			System.out.println(NO_DATA + " (this is a beta endpoint - coverage can be patchy on older sessions)");
+			return;
+		}
 		overtakes.stream()
 				.limit(5)
 				.forEach(overtake -> System.out.printf("  %s  %-4s overtakes %-4s -> now P%d%n",
@@ -116,6 +152,10 @@ public class OpentelemetryApplication implements CommandLineRunner {
 	private void printDriverStandings(List<ChampionshipDriverStanding> standings, Map<Integer, String> driverNames) {
 		System.out.println();
 		System.out.println("--- Championship standings: drivers (" + standings.size() + ") ---");
+		if (standings.isEmpty()) {
+			System.out.println(NO_DATA + " (this is a beta endpoint - coverage can be patchy on older sessions)");
+			return;
+		}
 		standings.stream()
 				.sorted(Comparator.comparing(ChampionshipDriverStanding::positionCurrent, Comparator.nullsLast(Comparator.naturalOrder())))
 				.forEach(row -> System.out.printf("  P%-2d (was P%-2d)  %-4s  %6.1f pts (%+.1f)%n",
@@ -126,6 +166,10 @@ public class OpentelemetryApplication implements CommandLineRunner {
 	private void printTeamStandings(List<ChampionshipTeamStanding> standings) {
 		System.out.println();
 		System.out.println("--- Championship standings: teams (" + standings.size() + ") ---");
+		if (standings.isEmpty()) {
+			System.out.println(NO_DATA + " (this is a beta endpoint - coverage can be patchy on older sessions)");
+			return;
+		}
 		standings.stream()
 				.sorted(Comparator.comparing(ChampionshipTeamStanding::positionCurrent, Comparator.nullsLast(Comparator.naturalOrder())))
 				.forEach(row -> System.out.printf("  P%-2d (was P%-2d)  %-22s  %6.1f pts (%+.1f)%n",
