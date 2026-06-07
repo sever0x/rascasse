@@ -1,10 +1,12 @@
 package io.github.sever0x.opentelemetry.loader.api;
 
+import io.github.sever0x.opentelemetry.loader.api.model.CarData;
 import io.github.sever0x.opentelemetry.loader.api.model.ChampionshipDriverStanding;
 import io.github.sever0x.opentelemetry.loader.api.model.ChampionshipTeamStanding;
 import io.github.sever0x.opentelemetry.loader.api.model.Driver;
 import io.github.sever0x.opentelemetry.loader.api.model.Interval;
 import io.github.sever0x.opentelemetry.loader.api.model.Lap;
+import io.github.sever0x.opentelemetry.loader.api.model.Location;
 import io.github.sever0x.opentelemetry.loader.api.model.Meeting;
 import io.github.sever0x.opentelemetry.loader.api.model.Overtake;
 import io.github.sever0x.opentelemetry.loader.api.model.Pit;
@@ -19,6 +21,8 @@ import io.github.sever0x.opentelemetry.loader.api.model.Weather;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
 
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Component
@@ -26,6 +30,13 @@ public class ApiRetriever {
 	private static final String BASE_URL = "https://api.openf1.org/v1";
 
 	private static final String QUERY = "?year=2023";
+
+	/**
+	 * OpenF1 has no offset/limit pagination; high-frequency endpoints (car_data, location)
+	 * must instead be paged by slicing the session timeline into [from, to) windows
+	 * using the {@code date>=} / {@code date<} comparison filters.
+	 */
+	private static final DateTimeFormatter DATE_FILTER = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
 
 	private final RateLimitedApiClient apiClient;
 
@@ -111,5 +122,28 @@ public class ApiRetriever {
 	public List<ChampionshipTeamStanding> getChampionshipTeamStandingsBySession(Long sessionKey) {
 		return apiClient.get(BASE_URL + "/championship_teams" + "?session_key=" + sessionKey, new ParameterizedTypeReference<>() {
 		});
+	}
+
+	/**
+	 * Fetches one [from, to) time slice of car telemetry (~3.7 Hz) for every car in the session.
+	 * Callers must page through the full session by repeatedly narrowing the window
+	 * (e.g. minute by minute) - a single unbounded request would return millions of rows.
+	 */
+	public List<CarData> getCarDataBySessionWindow(Long sessionKey, OffsetDateTime from, OffsetDateTime to) {
+		return apiClient.get(BASE_URL + "/car_data?session_key=" + sessionKey + dateWindow(from, to), new ParameterizedTypeReference<>() {
+		});
+	}
+
+	/**
+	 * Fetches one [from, to) time slice of car location data (~3.7 Hz) for every car in the session.
+	 * See {@link #getCarDataBySessionWindow} for why this is windowed rather than a single bulk call.
+	 */
+	public List<Location> getLocationBySessionWindow(Long sessionKey, OffsetDateTime from, OffsetDateTime to) {
+		return apiClient.get(BASE_URL + "/location?session_key=" + sessionKey + dateWindow(from, to), new ParameterizedTypeReference<>() {
+		});
+	}
+
+	private String dateWindow(OffsetDateTime from, OffsetDateTime to) {
+		return "&date>=" + DATE_FILTER.format(from) + "&date<" + DATE_FILTER.format(to);
 	}
 }

@@ -1,9 +1,11 @@
 package io.github.sever0x.opentelemetry;
 
 import io.github.sever0x.opentelemetry.loader.api.ApiRetriever;
+import io.github.sever0x.opentelemetry.loader.api.model.CarData;
 import io.github.sever0x.opentelemetry.loader.api.model.ChampionshipDriverStanding;
 import io.github.sever0x.opentelemetry.loader.api.model.ChampionshipTeamStanding;
 import io.github.sever0x.opentelemetry.loader.api.model.Driver;
+import io.github.sever0x.opentelemetry.loader.api.model.Location;
 import io.github.sever0x.opentelemetry.loader.api.model.Overtake;
 import io.github.sever0x.opentelemetry.loader.api.model.Pit;
 import io.github.sever0x.opentelemetry.loader.api.model.SessionResult;
@@ -27,6 +29,7 @@ public class OpentelemetryApplication implements CommandLineRunner {
 
 	private static final DateTimeFormatter TIME_OF_DAY = DateTimeFormatter.ofPattern("HH:mm:ss");
 	private static final String NO_DATA = "  (no data for this session)";
+	private static final int SAMPLE_DRIVER_NUMBER = 1;
 
 	private final ApiRetriever apiRetriever;
 
@@ -66,6 +69,43 @@ public class OpentelemetryApplication implements CommandLineRunner {
 		printOvertakes(fetchSafely(() -> apiRetriever.getOvertakesBySession(sessionKey)), driverNames);
 		printDriverStandings(fetchSafely(() -> apiRetriever.getChampionshipDriverStandingsBySession(sessionKey)), driverNames);
 		printTeamStandings(fetchSafely(() -> apiRetriever.getChampionshipTeamStandingsBySession(sessionKey)));
+
+		// car_data/location are ~3.7 Hz and have no offset/limit pagination - OpenF1 only supports
+		// "date>=...&date<..." range filters, so a real loader must page through the session window
+		// by window. Here we just pull one short slice mid-race to prove the windowed fetch works.
+		OffsetDateTime windowStart = session.dateStart().plusMinutes(5);
+		OffsetDateTime windowEnd = windowStart.plusSeconds(2);
+		List<CarData> carDataWindow = fetchSafely(() -> apiRetriever.getCarDataBySessionWindow(sessionKey, windowStart, windowEnd));
+		List<Location> locationWindow = fetchSafely(() -> apiRetriever.getLocationBySessionWindow(sessionKey, windowStart, windowEnd));
+		printCarDataSample(windowStart, windowEnd, carDataWindow, driverNames);
+		printLocationSample(windowStart, windowEnd, locationWindow, driverNames);
+	}
+
+	private void printCarDataSample(OffsetDateTime windowStart, OffsetDateTime windowEnd, List<CarData> window, Map<Integer, String> driverNames) {
+		System.out.println();
+		System.out.println("--- Car data: " + window.size() + " rows for the whole grid between "
+		                   + timeOfDay(windowStart) + " and " + timeOfDay(windowEnd) + ", showing " + name(driverNames, SAMPLE_DRIVER_NUMBER) + " ---");
+		var rows = window.stream().filter(row -> SAMPLE_DRIVER_NUMBER == orZero(row.driverNumber())).toList();
+		if (rows.isEmpty()) {
+			System.out.println(NO_DATA);
+			return;
+		}
+		rows.forEach(row -> System.out.printf("  %s  speed %3d km/h   gear %d   rpm %5d   throttle %3d%%   brake %3d%%   drs %d%n",
+				timeOfDay(row.date()), orZero(row.speed()), orZero(row.nGear()), orZero(row.rpm()),
+				orZero(row.throttle()), orZero(row.brake()), orZero(row.drs())));
+	}
+
+	private void printLocationSample(OffsetDateTime windowStart, OffsetDateTime windowEnd, List<Location> window, Map<Integer, String> driverNames) {
+		System.out.println();
+		System.out.println("--- Location: " + window.size() + " rows for the whole grid between "
+		                   + timeOfDay(windowStart) + " and " + timeOfDay(windowEnd) + ", showing " + name(driverNames, SAMPLE_DRIVER_NUMBER) + " ---");
+		var rows = window.stream().filter(row -> SAMPLE_DRIVER_NUMBER == orZero(row.driverNumber())).toList();
+		if (rows.isEmpty()) {
+			System.out.println(NO_DATA);
+			return;
+		}
+		rows.forEach(row -> System.out.printf("  %s  x=%-6d y=%-6d z=%-6d%n",
+				timeOfDay(row.date()), orZero(row.x()), orZero(row.y()), orZero(row.z())));
 	}
 
 	/**
@@ -206,7 +246,11 @@ public class OpentelemetryApplication implements CommandLineRunner {
 	}
 
 	private static String timeOfDay(String isoDate) {
-		return OffsetDateTime.parse(isoDate).format(TIME_OF_DAY);
+		return timeOfDay(OffsetDateTime.parse(isoDate));
+	}
+
+	private static String timeOfDay(OffsetDateTime dateTime) {
+		return dateTime.format(TIME_OF_DAY);
 	}
 
 	private static int orZero(Integer value) {
