@@ -14,6 +14,7 @@ import io.github.sever0x.opentelemetry.loader.api.model.TeamRadioMessage;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.web.client.HttpClientErrorException;
 
 import java.time.OffsetDateTime;
@@ -25,6 +26,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @SpringBootApplication
+@EnableConfigurationProperties
 public class OpentelemetryApplication implements CommandLineRunner {
 
 	private static final DateTimeFormatter TIME_OF_DAY = DateTimeFormatter.ofPattern("HH:mm:ss");
