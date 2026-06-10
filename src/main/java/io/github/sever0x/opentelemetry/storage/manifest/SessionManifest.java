@@ -4,8 +4,8 @@ import java.util.List;
 
 public record SessionManifest(
 		int year,
-		int meetingKey,
-		int sessionKey,
+		long meetingKey,
+		long sessionKey,
 		String sessionType,
 		String fetchedAt,
 		List<FileEntry> files

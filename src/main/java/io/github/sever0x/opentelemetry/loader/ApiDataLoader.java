@@ -14,8 +14,11 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayInputStream;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiFunction;
 
 @Component
 public class ApiDataLoader {
@@ -72,15 +75,54 @@ public class ApiDataLoader {
 		ingestSimple(meeting, session, "championship_drivers", apiRetriever.getChampionshipDriverStandingsBySession(session.sessionKey()), fileEntries);
 		ingestSimple(meeting, session, "championship_teams", apiRetriever.getChampionshipTeamStandingsBySession(session.sessionKey()), fileEntries);
 
+		ingestChunked(meeting, session, "car_data",
+				(from, to) -> apiRetriever.getCarDataBySessionWindow(session.sessionKey(), from, to),
+				fileEntries);
+		ingestChunked(meeting, session, "location",
+				(from, to) -> apiRetriever.getLocationBySessionWindow(session.sessionKey(), from, to),
+				fileEntries);
 
+		writeManifest(meeting, session, fileEntries);
 	}
 
-	private void ingestChunked(Meeting meeting, Session session, String dir, List<SessionManifest.FileEntry> out) {
+	private <T> void ingestChunked(Meeting meeting, Session session, String dir,
+	                                BiFunction<OffsetDateTime, OffsetDateTime, List<T>> fetcher,
+	                                List<SessionManifest.FileEntry> out) {
 		var windowStart = session.dateStart();
-		var windowEnd = windowStart.plusMinutes(ingestionProperties.getWindowDurationMinutes());
+		var accumulator = new ArrayList<T>();
+		var partIndex = 0;
 
 		while (windowStart.isBefore(session.dateEnd())) {
-			// todo
+			var windowEnd = windowStart.plusMinutes(ingestionProperties.getWindowDurationMinutes());
+			if (windowEnd.isAfter(session.dateEnd())) {
+				windowEnd = session.dateEnd();
+			}
+
+			accumulator.addAll(fetcher.apply(windowStart, windowEnd));
+
+			byte[] bytes = telemetrySerializer.toJsonlGzip(accumulator);
+			if (bytes.length >= ingestionProperties.getPartSizeBytes()) {
+				writePart(meeting, session, dir, partIndex, accumulator, bytes, out);
+				accumulator.clear();
+				partIndex++;
+			}
+
+			windowStart = windowEnd;
+		}
+
+		if (!accumulator.isEmpty()) {
+			byte[] bytes = telemetrySerializer.toJsonlGzip(accumulator);
+			writePart(meeting, session, dir, partIndex, accumulator, bytes, out);
+		}
+	}
+
+	private void writePart(Meeting meeting, Session session, String dir, int partIndex, List<?> records, byte[] bytes, List<SessionManifest.FileEntry> out) {
+		try {
+			String key = storageKeyBuilder.partKey(meeting, session, dir, partIndex);
+			blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
+			out.add(new SessionManifest.FileEntry(key, records.size(), bytes.length));
+		} catch (Exception e) {
+			LOG.error("Failed to ingest chunked dir={} part={}", dir, partIndex, e);
 		}
 	}
 
@@ -96,5 +138,12 @@ public class ApiDataLoader {
 		} catch (Exception e) {
 			LOG.error("Failed to ingest endpoint={}", endpoint, e);
 		}
+	}
+
+	private void writeManifest(Meeting meeting, Session session, List<SessionManifest.FileEntry> fileEntries) {
+		SessionManifest manifest = new SessionManifest(meeting.year(), meeting.meetingKey(), session.sessionKey(), session.sessionType(), Instant.now().toString(), fileEntries);
+		byte[] bytes = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(manifest);
+		String key = storageKeyBuilder.manifestKey(meeting, session);
+		blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
 	}
 }

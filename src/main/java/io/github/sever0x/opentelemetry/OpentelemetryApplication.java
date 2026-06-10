@@ -11,6 +11,7 @@ import io.github.sever0x.opentelemetry.loader.api.model.Pit;
 import io.github.sever0x.opentelemetry.loader.api.model.SessionResult;
 import io.github.sever0x.opentelemetry.loader.api.model.StartingGridPosition;
 import io.github.sever0x.opentelemetry.loader.api.model.TeamRadioMessage;
+import io.github.sever0x.opentelemetry.storage.properties.IngestionProperties;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -26,7 +27,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @SpringBootApplication
-@EnableConfigurationProperties
+@EnableConfigurationProperties(IngestionProperties.class)
 public class OpentelemetryApplication implements CommandLineRunner {
 
 	private static final DateTimeFormatter TIME_OF_DAY = DateTimeFormatter.ofPattern("HH:mm:ss");
