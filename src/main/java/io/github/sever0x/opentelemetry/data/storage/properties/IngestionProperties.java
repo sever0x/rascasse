@@ -7,9 +7,9 @@ public class IngestionProperties {
 
 	private String bucket;
 
-	private long partSizeBytes;
-
 	private int windowDurationMinutes;
+
+	private int partDurationMinutes;
 
 	public String getBucket() {
 		return bucket;
@@ -19,19 +19,19 @@ public class IngestionProperties {
 		this.bucket = bucket;
 	}
 
-	public long getPartSizeBytes() {
-		return partSizeBytes;
-	}
-
-	public void setPartSizeBytes(long partSizeBytes) {
-		this.partSizeBytes = partSizeBytes;
-	}
-
 	public int getWindowDurationMinutes() {
 		return windowDurationMinutes;
 	}
 
 	public void setWindowDurationMinutes(int windowDurationMinutes) {
 		this.windowDurationMinutes = windowDurationMinutes;
+	}
+
+	public int getPartDurationMinutes() {
+		return partDurationMinutes;
+	}
+
+	public void setPartDurationMinutes(int partDurationMinutes) {
+		this.partDurationMinutes = partDurationMinutes;
 	}
 }

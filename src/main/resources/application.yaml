@@ -8,5 +8,9 @@ blob-store:
 
 ingestion:
   bucket: f1-telemetry-raw
-  part-size-bytes: 33554432
-  window-duration-minutes: 5
+  # Sub-window size for a single OpenF1 request. ~2 min is the sweet spot:
+  # response time grows super-linearly with window size, so larger is slower.
+  window-duration-minutes: 2
+  # Wall-clock span covered by one part file. Also the resume granularity:
+  # a crash re-does at most one part.
+  part-duration-minutes: 10

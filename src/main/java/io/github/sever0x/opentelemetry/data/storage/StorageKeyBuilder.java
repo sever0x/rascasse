@@ -31,9 +31,9 @@ public class StorageKeyBuilder {
 		return sessionPrefix(meeting, session) + "/_manifest.json";
 	}
 
-	// year=.../session=.../.lock
-	public String lockKey(Meeting meeting, Session session) {
-		return sessionPrefix(meeting, session) + "/.lock";
+	// .lock  (at the bucket root - marks the entire ingestion complete)
+	public String bucketLockKey() {
+		return ".lock";
 	}
 
 	private String slug(String value) {

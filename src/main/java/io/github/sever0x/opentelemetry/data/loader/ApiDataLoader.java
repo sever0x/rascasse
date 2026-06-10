@@ -14,11 +14,14 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
@@ -49,137 +52,196 @@ public class ApiDataLoader {
 	}
 
 	public void load() {
-		List<Meeting> meetings = apiRetriever.getMeetings();
-		LOG.info("Starting ingestion: {} meetings found", meetings.size());
-		for (Meeting meeting : meetings) {
-			ingestMeeting(meeting);
-		}
-		LOG.info("Ingestion finished");
-	}
-
-	private void ingestMeeting(Meeting meeting) {
-		List<Session> sessions = apiRetriever.getSessionsByMeeting(meeting.meetingKey());
-		LOG.info("Meeting meetingKey={} '{}' - {} session(s)", meeting.meetingKey(), meeting.meetingName(), sessions.size());
-		for (Session session : sessions) {
-			ingestSession(meeting, session);
-		}
-	}
-
-	private void ingestSession(Meeting meeting, Session session) {
-		if (blobStore.exists(ingestionProperties.getBucket(), storageKeyBuilder.lockKey(meeting, session))) {
-			LOG.info("Session sessionKey={} '{}' - skipped, already ingested (.lock present)", session.sessionKey(), session.sessionName());
+		// A single lock at the bucket root means the whole dataset is already ingested -
+		// short-circuit before even listing meetings.
+		if (blobStore.exists(ingestionProperties.getBucket(), storageKeyBuilder.bucketLockKey())) {
+			LOG.info("Bucket '{}' already fully ingested (.lock present) - nothing to do", ingestionProperties.getBucket());
 			return;
 		}
 
-		LOG.info("Session sessionKey={} '{}' ({}) - ingesting...", session.sessionKey(), session.sessionName(), session.sessionType());
-		var fileEntries = new ArrayList<SessionManifest.FileEntry>();
-		ingestSimple(meeting, session, "drivers", () -> apiRetriever.getDriversBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "weather", () -> apiRetriever.getWeatherBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "stints", () -> apiRetriever.getStintsBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "race_control", () -> apiRetriever.getRaceControlMessagesBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "position", () -> apiRetriever.getPositionHistoryBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "intervals", () -> apiRetriever.getIntervalHistoryBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "laps", () -> apiRetriever.getLapsBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "pit", () -> apiRetriever.getPitStopsBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "starting_grid", () -> apiRetriever.getStartingGridBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "session_result", () -> apiRetriever.getSessionResultBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "team_radio", () -> apiRetriever.getTeamRadioMessagesBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "overtakes", () -> apiRetriever.getOvertakesBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "championship_drivers", () -> apiRetriever.getChampionshipDriverStandingsBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "championship_teams", () -> apiRetriever.getChampionshipTeamStandingsBySession(session.sessionKey()), fileEntries);
+		List<Meeting> meetings = apiRetriever.getMeetings();
+		LOG.info("Starting ingestion: {} meetings found", meetings.size());
+		int failed = 0;
+		for (Meeting meeting : meetings) {
+			failed += ingestMeeting(meeting);
+		}
+
+		if (failed == 0) {
+			writeBucketLock();
+			LOG.info("Ingestion finished - bucket locked");
+		} else {
+			LOG.warn("Ingestion finished with {} failed session(s) - .lock not written, rerun to resume", failed);
+		}
+	}
+
+	private int ingestMeeting(Meeting meeting) {
+		List<Session> sessions = apiRetriever.getSessionsByMeeting(meeting.meetingKey());
+		LOG.info("Meeting meetingKey={} '{}' - {} session(s)", meeting.meetingKey(), meeting.meetingName(), sessions.size());
+		int failed = 0;
+		for (Session session : sessions) {
+			try {
+				ingestSession(meeting, session);
+			} catch (Exception e) {
+				// Leave the session manifest marked incomplete so the next run resumes it
+				// from the checkpoint instead of aborting the whole ingestion.
+				LOG.error("Session sessionKey={} '{}' failed - will resume on next run", session.sessionKey(), session.sessionName(), e);
+				failed++;
+			}
+		}
+		return failed;
+	}
+
+	private void ingestSession(Meeting meeting, Session session) {
+		// The manifest doubles as the resume checkpoint: it lists every part/file already
+		// persisted and carries a 'complete' flag. We load it, skip whatever it already
+		// covers, and append as we go.
+		SessionManifest existing = loadExistingManifest(meeting, session);
+		if (existing != null && existing.complete()) {
+			LOG.info("Session sessionKey={} '{}' - skipped, already complete", session.sessionKey(), session.sessionName());
+			return;
+		}
+
+		List<SessionManifest.FileEntry> fileEntries = existing != null ? new ArrayList<>(existing.files()) : new ArrayList<>();
+		Set<String> doneKeys = new HashSet<>();
+		fileEntries.forEach(entry -> doneKeys.add(entry.key()));
+
+		String verb = doneKeys.isEmpty() ? "ingesting" : "resuming (" + doneKeys.size() + " files done)";
+		LOG.info("Session sessionKey={} '{}' ({}) - {}...", session.sessionKey(), session.sessionName(), session.sessionType(), verb);
+
+		ingestSimple(meeting, session, "drivers", () -> apiRetriever.getDriversBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "weather", () -> apiRetriever.getWeatherBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "stints", () -> apiRetriever.getStintsBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "race_control", () -> apiRetriever.getRaceControlMessagesBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "position", () -> apiRetriever.getPositionHistoryBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "intervals", () -> apiRetriever.getIntervalHistoryBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "laps", () -> apiRetriever.getLapsBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "pit", () -> apiRetriever.getPitStopsBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "starting_grid", () -> apiRetriever.getStartingGridBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "session_result", () -> apiRetriever.getSessionResultBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "team_radio", () -> apiRetriever.getTeamRadioMessagesBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "overtakes", () -> apiRetriever.getOvertakesBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "championship_drivers", () -> apiRetriever.getChampionshipDriverStandingsBySession(session.sessionKey()), fileEntries, doneKeys);
+		ingestSimple(meeting, session, "championship_teams", () -> apiRetriever.getChampionshipTeamStandingsBySession(session.sessionKey()), fileEntries, doneKeys);
 
 		ingestChunked(meeting, session, "car_data",
 				(from, to) -> apiRetriever.getCarDataBySessionWindow(session.sessionKey(), from, to),
-				fileEntries);
+				fileEntries, doneKeys);
 		ingestChunked(meeting, session, "location",
 				(from, to) -> apiRetriever.getLocationBySessionWindow(session.sessionKey(), from, to),
-				fileEntries);
+				fileEntries, doneKeys);
 
-		writeManifest(meeting, session, fileEntries);
-		writeLockFile(meeting, session);
+		writeManifest(meeting, session, fileEntries, true);
 
 		long totalRecords = fileEntries.stream().mapToLong(SessionManifest.FileEntry::recordCount).sum();
 		long totalBytes = fileEntries.stream().mapToLong(SessionManifest.FileEntry::sizeBytes).sum();
 		LOG.info("Session sessionKey={} done: {} files, {} records, {}", session.sessionKey(), fileEntries.size(), totalRecords, formatSize(totalBytes));
 	}
 
-	private String formatSize(long bytes) {
-		return "%.1f MB".formatted(bytes / (1024.0 * 1024.0));
-	}
-
+	/**
+	 * Splits the session timeline into fixed {@code part-duration-minutes} parts and fetches each
+	 * via {@code window-duration-minutes} sub-windows. Part boundaries are derived purely from the
+	 * session start, so a part's storage key is deterministic and reproducible across runs - that is
+	 * what makes resuming possible: a part already listed in the manifest is skipped wholesale, along
+	 * with its API calls.
+	 */
 	private <T> void ingestChunked(Meeting meeting, Session session, String dir,
-	                                BiFunction<OffsetDateTime, OffsetDateTime, List<T>> fetcher,
-	                                List<SessionManifest.FileEntry> out) {
-		var windowStart = session.dateStart();
-		var accumulator = new ArrayList<T>();
+	                               BiFunction<OffsetDateTime, OffsetDateTime, List<T>> fetcher,
+	                               List<SessionManifest.FileEntry> out, Set<String> doneKeys) {
+		var partStart = session.dateStart();
 		var partIndex = 0;
 
-		while (windowStart.isBefore(session.dateEnd())) {
-			var windowEnd = windowStart.plusMinutes(ingestionProperties.getWindowDurationMinutes());
-			if (windowEnd.isAfter(session.dateEnd())) {
-				windowEnd = session.dateEnd();
+		while (partStart.isBefore(session.dateEnd())) {
+			var partEnd = partStart.plusMinutes(ingestionProperties.getPartDurationMinutes());
+			if (partEnd.isAfter(session.dateEnd())) {
+				partEnd = session.dateEnd();
 			}
 
-			LOG.info("  {}: fetching window [{} -> {})...", dir, windowStart, windowEnd);
-			List<T> records = fetcher.apply(windowStart, windowEnd);
-			accumulator.addAll(records);
-			LOG.info("  {}: window returned {} records (accumulated {})", dir, records.size(), accumulator.size());
-
-			byte[] bytes = telemetrySerializer.toJsonlGzip(accumulator);
-			if (bytes.length >= ingestionProperties.getPartSizeBytes()) {
-				writePart(meeting, session, dir, partIndex, accumulator, bytes, out);
-				accumulator.clear();
-				partIndex++;
-			}
-
-			windowStart = windowEnd;
-		}
-
-		if (!accumulator.isEmpty()) {
-			byte[] bytes = telemetrySerializer.toJsonlGzip(accumulator);
-			writePart(meeting, session, dir, partIndex, accumulator, bytes, out);
-		}
-	}
-
-	private void writePart(Meeting meeting, Session session, String dir, int partIndex, List<?> records, byte[] bytes, List<SessionManifest.FileEntry> out) {
-		try {
 			String key = storageKeyBuilder.partKey(meeting, session, dir, partIndex);
+			if (doneKeys.contains(key)) {
+				LOG.info("  {}/part-{}: skipped, already ingested", dir, "%03d".formatted(partIndex));
+				partStart = partEnd;
+				partIndex++;
+				continue;
+			}
+
+			var records = new ArrayList<T>();
+			var windowStart = partStart;
+			while (windowStart.isBefore(partEnd)) {
+				var windowEnd = windowStart.plusMinutes(ingestionProperties.getWindowDurationMinutes());
+				if (windowEnd.isAfter(partEnd)) {
+					windowEnd = partEnd;
+				}
+				records.addAll(fetcher.apply(windowStart, windowEnd));
+				windowStart = windowEnd;
+			}
+
+			byte[] bytes = telemetrySerializer.toJsonlGzip(records);
 			blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
-			out.add(new SessionManifest.FileEntry(key, records.size(), bytes.length));
+			recordEntry(meeting, session, new SessionManifest.FileEntry(key, records.size(), bytes.length), out, doneKeys);
 			LOG.info("  {}/part-{}: {} records, {}", dir, "%03d".formatted(partIndex), records.size(), formatSize(bytes.length));
-		} catch (Exception e) {
-			LOG.error("Failed to ingest chunked dir={} part={}", dir, partIndex, e);
+
+			partStart = partEnd;
+			partIndex++;
 		}
 	}
 
-	private void ingestSimple(Meeting meeting, Session session, String endpoint, Supplier<List<?>> fetcher, List<SessionManifest.FileEntry> out) {
+	private void ingestSimple(Meeting meeting, Session session, String endpoint, Supplier<List<?>> fetcher, List<SessionManifest.FileEntry> out, Set<String> doneKeys) {
+		String key = storageKeyBuilder.simpleKey(meeting, session, endpoint);
+		if (doneKeys.contains(key)) {
+			LOG.info("  {}: skipped, already ingested", endpoint);
+			return;
+		}
+
 		LOG.info("  fetching {}...", endpoint);
 		List<?> records = fetcher.get();
 		if (records.isEmpty()) {
 			LOG.info("  {}: no data", endpoint);
 			return;
 		}
-		try {
-			byte[] bytes = telemetrySerializer.toJsonlGzip(records);
-			String key = storageKeyBuilder.simpleKey(meeting, session, endpoint);
-			blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
-			out.add(new SessionManifest.FileEntry(key, records.size(), bytes.length));
-			LOG.info("  {}: {} records, {}", endpoint, records.size(), formatSize(bytes.length));
+		byte[] bytes = telemetrySerializer.toJsonlGzip(records);
+		blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
+		recordEntry(meeting, session, new SessionManifest.FileEntry(key, records.size(), bytes.length), out, doneKeys);
+		LOG.info("  {}: {} records, {}", endpoint, records.size(), formatSize(bytes.length));
+	}
+
+	/**
+	 * Appends an entry and immediately re-persists the manifest, so the on-disk checkpoint always
+	 * reflects what has actually been written. A crash between the part write and this call only
+	 * costs re-fetching that single part on the next run.
+	 */
+	private void recordEntry(Meeting meeting, Session session, SessionManifest.FileEntry entry, List<SessionManifest.FileEntry> out, Set<String> doneKeys) {
+		out.add(entry);
+		doneKeys.add(entry.key());
+		writeManifest(meeting, session, out, false);
+	}
+
+	private SessionManifest loadExistingManifest(Meeting meeting, Session session) {
+		String key = storageKeyBuilder.manifestKey(meeting, session);
+		if (!blobStore.exists(ingestionProperties.getBucket(), key)) {
+			return null;
+		}
+		try (InputStream in = blobStore.getObject(ingestionProperties.getBucket(), key)) {
+			return objectMapper.readValue(in, SessionManifest.class);
 		} catch (Exception e) {
-			LOG.error("Failed to ingest endpoint={}", endpoint, e);
+			LOG.warn("Could not read existing manifest for sessionKey={}, starting fresh", session.sessionKey(), e);
+			return null;
 		}
 	}
 
-	private void writeManifest(Meeting meeting, Session session, List<SessionManifest.FileEntry> fileEntries) {
-		SessionManifest manifest = new SessionManifest(meeting.year(), meeting.meetingKey(), session.sessionKey(), session.sessionType(), Instant.now().toString(), fileEntries);
+	private void writeManifest(Meeting meeting, Session session, List<SessionManifest.FileEntry> fileEntries, boolean complete) {
+		SessionManifest manifest = new SessionManifest(meeting.year(), meeting.meetingKey(), session.sessionKey(), session.sessionType(), Instant.now().toString(), complete, fileEntries);
 		byte[] bytes = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(manifest);
 		String key = storageKeyBuilder.manifestKey(meeting, session);
 		blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
 	}
 
-	private void writeLockFile(Meeting meeting, Session session) {
+	private void writeBucketLock() {
 		byte[] bytes = Instant.now().toString().getBytes(StandardCharsets.UTF_8);
-		String key = storageKeyBuilder.lockKey(meeting, session);
+		String key = storageKeyBuilder.bucketLockKey();
 		blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
+	}
+
+	private String formatSize(long bytes) {
+		return "%.1f MB".formatted(bytes / (1024.0 * 1024.0));
 	}
 }

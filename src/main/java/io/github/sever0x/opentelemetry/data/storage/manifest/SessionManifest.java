@@ -8,6 +8,7 @@ public record SessionManifest(
 		long sessionKey,
 		String sessionType,
 		String fetchedAt,
+		boolean complete,
 		List<FileEntry> files
 ) {
 	public record FileEntry(
