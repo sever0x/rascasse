@@ -20,6 +20,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 
 @Component
 public class ApiDataLoader {
@@ -72,20 +73,20 @@ public class ApiDataLoader {
 
 		LOG.info("Session sessionKey={} '{}' ({}) - ingesting...", session.sessionKey(), session.sessionName(), session.sessionType());
 		var fileEntries = new ArrayList<SessionManifest.FileEntry>();
-		ingestSimple(meeting, session, "drivers", apiRetriever.getDriversBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "weather", apiRetriever.getWeatherBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "stints", apiRetriever.getStintsBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "race_control", apiRetriever.getRaceControlMessagesBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "position", apiRetriever.getPositionHistoryBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "intervals", apiRetriever.getIntervalHistoryBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "laps", apiRetriever.getLapsBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "pit", apiRetriever.getPitStopsBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "starting_grid", apiRetriever.getStartingGridBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "session_result", apiRetriever.getSessionResultBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "team_radio", apiRetriever.getTeamRadioMessagesBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "overtakes", apiRetriever.getOvertakesBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "championship_drivers", apiRetriever.getChampionshipDriverStandingsBySession(session.sessionKey()), fileEntries);
-		ingestSimple(meeting, session, "championship_teams", apiRetriever.getChampionshipTeamStandingsBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "drivers", () -> apiRetriever.getDriversBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "weather", () -> apiRetriever.getWeatherBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "stints", () -> apiRetriever.getStintsBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "race_control", () -> apiRetriever.getRaceControlMessagesBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "position", () -> apiRetriever.getPositionHistoryBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "intervals", () -> apiRetriever.getIntervalHistoryBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "laps", () -> apiRetriever.getLapsBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "pit", () -> apiRetriever.getPitStopsBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "starting_grid", () -> apiRetriever.getStartingGridBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "session_result", () -> apiRetriever.getSessionResultBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "team_radio", () -> apiRetriever.getTeamRadioMessagesBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "overtakes", () -> apiRetriever.getOvertakesBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "championship_drivers", () -> apiRetriever.getChampionshipDriverStandingsBySession(session.sessionKey()), fileEntries);
+		ingestSimple(meeting, session, "championship_teams", () -> apiRetriever.getChampionshipTeamStandingsBySession(session.sessionKey()), fileEntries);
 
 		ingestChunked(meeting, session, "car_data",
 				(from, to) -> apiRetriever.getCarDataBySessionWindow(session.sessionKey(), from, to),
@@ -119,7 +120,10 @@ public class ApiDataLoader {
 				windowEnd = session.dateEnd();
 			}
 
-			accumulator.addAll(fetcher.apply(windowStart, windowEnd));
+			LOG.info("  {}: fetching window [{} -> {})...", dir, windowStart, windowEnd);
+			List<T> records = fetcher.apply(windowStart, windowEnd);
+			accumulator.addAll(records);
+			LOG.info("  {}: window returned {} records (accumulated {})", dir, records.size(), accumulator.size());
 
 			byte[] bytes = telemetrySerializer.toJsonlGzip(accumulator);
 			if (bytes.length >= ingestionProperties.getPartSizeBytes()) {
@@ -148,8 +152,11 @@ public class ApiDataLoader {
 		}
 	}
 
-	private void ingestSimple(Meeting meeting, Session session, String endpoint, List<?> records, List<SessionManifest.FileEntry> out) {
+	private void ingestSimple(Meeting meeting, Session session, String endpoint, Supplier<List<?>> fetcher, List<SessionManifest.FileEntry> out) {
+		LOG.info("  fetching {}...", endpoint);
+		List<?> records = fetcher.get();
 		if (records.isEmpty()) {
+			LOG.info("  {}: no data", endpoint);
 			return;
 		}
 		try {
@@ -157,7 +164,7 @@ public class ApiDataLoader {
 			String key = storageKeyBuilder.simpleKey(meeting, session, endpoint);
 			blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
 			out.add(new SessionManifest.FileEntry(key, records.size(), bytes.length));
-			LOG.debug("  {}: {} records, {}", endpoint, records.size(), formatSize(bytes.length));
+			LOG.info("  {}: {} records, {}", endpoint, records.size(), formatSize(bytes.length));
 		} catch (Exception e) {
 			LOG.error("Failed to ingest endpoint={}", endpoint, e);
 		}

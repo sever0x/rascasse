@@ -9,4 +9,4 @@ blob-store:
 ingestion:
   bucket: f1-telemetry-raw
   part-size-bytes: 33554432
-  window-duration-minutes: 20
+  window-duration-minutes: 5
