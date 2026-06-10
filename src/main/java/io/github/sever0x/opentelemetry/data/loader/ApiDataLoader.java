@@ -48,23 +48,29 @@ public class ApiDataLoader {
 	}
 
 	public void load() {
-		for (Meeting meeting : apiRetriever.getMeetings()) {
+		List<Meeting> meetings = apiRetriever.getMeetings();
+		LOG.info("Starting ingestion: {} meetings found", meetings.size());
+		for (Meeting meeting : meetings) {
 			ingestMeeting(meeting);
 		}
+		LOG.info("Ingestion finished");
 	}
 
 	private void ingestMeeting(Meeting meeting) {
-		for (Session session : apiRetriever.getSessionsByMeeting(meeting.meetingKey())) {
+		List<Session> sessions = apiRetriever.getSessionsByMeeting(meeting.meetingKey());
+		LOG.info("Meeting meetingKey={} '{}' - {} session(s)", meeting.meetingKey(), meeting.meetingName(), sessions.size());
+		for (Session session : sessions) {
 			ingestSession(meeting, session);
 		}
 	}
 
 	private void ingestSession(Meeting meeting, Session session) {
 		if (blobStore.exists(ingestionProperties.getBucket(), storageKeyBuilder.lockKey(meeting, session))) {
-			LOG.info("Skipping session={} - already ingested (.lock present)", session.sessionKey());
+			LOG.info("Session sessionKey={} '{}' - skipped, already ingested (.lock present)", session.sessionKey(), session.sessionName());
 			return;
 		}
 
+		LOG.info("Session sessionKey={} '{}' ({}) - ingesting...", session.sessionKey(), session.sessionName(), session.sessionType());
 		var fileEntries = new ArrayList<SessionManifest.FileEntry>();
 		ingestSimple(meeting, session, "drivers", apiRetriever.getDriversBySession(session.sessionKey()), fileEntries);
 		ingestSimple(meeting, session, "weather", apiRetriever.getWeatherBySession(session.sessionKey()), fileEntries);
@@ -90,6 +96,14 @@ public class ApiDataLoader {
 
 		writeManifest(meeting, session, fileEntries);
 		writeLockFile(meeting, session);
+
+		long totalRecords = fileEntries.stream().mapToLong(SessionManifest.FileEntry::recordCount).sum();
+		long totalBytes = fileEntries.stream().mapToLong(SessionManifest.FileEntry::sizeBytes).sum();
+		LOG.info("Session sessionKey={} done: {} files, {} records, {}", session.sessionKey(), fileEntries.size(), totalRecords, formatSize(totalBytes));
+	}
+
+	private String formatSize(long bytes) {
+		return "%.1f MB".formatted(bytes / (1024.0 * 1024.0));
 	}
 
 	private <T> void ingestChunked(Meeting meeting, Session session, String dir,
@@ -128,6 +142,7 @@ public class ApiDataLoader {
 			String key = storageKeyBuilder.partKey(meeting, session, dir, partIndex);
 			blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
 			out.add(new SessionManifest.FileEntry(key, records.size(), bytes.length));
+			LOG.info("  {}/part-{}: {} records, {}", dir, "%03d".formatted(partIndex), records.size(), formatSize(bytes.length));
 		} catch (Exception e) {
 			LOG.error("Failed to ingest chunked dir={} part={}", dir, partIndex, e);
 		}
@@ -142,6 +157,7 @@ public class ApiDataLoader {
 			String key = storageKeyBuilder.simpleKey(meeting, session, endpoint);
 			blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
 			out.add(new SessionManifest.FileEntry(key, records.size(), bytes.length));
+			LOG.debug("  {}: {} records, {}", endpoint, records.size(), formatSize(bytes.length));
 		} catch (Exception e) {
 			LOG.error("Failed to ingest endpoint={}", endpoint, e);
 		}
