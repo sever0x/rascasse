@@ -11,12 +11,26 @@ public class IngestionProperties {
 
 	private int partDurationMinutes;
 
+	/**
+	 * When set, only the meeting (Grand Prix weekend) with this key is ingested instead of the
+	 * whole year. Null/absent means ingest every meeting. See {@code /meetings} for valid keys.
+	 */
+	private Long meetingKey;
+
 	public String getBucket() {
 		return bucket;
 	}
 
 	public void setBucket(String bucket) {
 		this.bucket = bucket;
+	}
+
+	public Long getMeetingKey() {
+		return meetingKey;
+	}
+
+	public void setMeetingKey(Long meetingKey) {
+		this.meetingKey = meetingKey;
 	}
 
 	public int getWindowDurationMinutes() {

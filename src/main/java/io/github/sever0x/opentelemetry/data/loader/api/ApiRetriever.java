@@ -52,6 +52,11 @@ public class ApiRetriever {
 		});
 	}
 
+	public List<Meeting> getMeetingByKey(Long meetingKey) {
+		return get(BASE_URL + "/meetings?" + YEAR_PARAM + "&" + MEETING_KEY_PARAM + meetingKey, new ParameterizedTypeReference<>() {
+		});
+	}
+
 	public List<Session> getSessionsByMeeting(Long meetingKey) {
 		return get(BASE_URL + "/sessions?" + YEAR_PARAM + "&" + MEETING_KEY_PARAM + meetingKey, new ParameterizedTypeReference<>() {
 		});

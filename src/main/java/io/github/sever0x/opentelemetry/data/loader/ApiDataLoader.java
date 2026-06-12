@@ -52,25 +52,36 @@ public class ApiDataLoader {
 	}
 
 	public void load() {
-		// A single lock at the bucket root means the whole dataset is already ingested -
-		// short-circuit before even listing meetings.
-		if (blobStore.exists(ingestionProperties.getBucket(), storageKeyBuilder.bucketLockKey())) {
+		Long meetingKey = ingestionProperties.getMeetingKey();
+		boolean singleMeeting = meetingKey != null;
+
+		// The bucket-root lock means the *whole year* is ingested. It only applies to full runs:
+		// a single-meeting run is guarded by its own session manifests, so don't short-circuit on it.
+		if (!singleMeeting && blobStore.exists(ingestionProperties.getBucket(), storageKeyBuilder.bucketLockKey())) {
 			LOG.info("Bucket '{}' already fully ingested (.lock present) - nothing to do", ingestionProperties.getBucket());
 			return;
 		}
 
-		List<Meeting> meetings = apiRetriever.getMeetings();
-		LOG.info("Starting ingestion: {} meetings found", meetings.size());
+		List<Meeting> meetings = singleMeeting ? apiRetriever.getMeetingByKey(meetingKey) : apiRetriever.getMeetings();
+		if (singleMeeting && meetings.isEmpty()) {
+			LOG.warn("No meeting found for meetingKey={} in year 2023 - nothing to do", meetingKey);
+			return;
+		}
+		LOG.info("Starting ingestion: {} meeting(s) found{}", meetings.size(), singleMeeting ? " (filtered to meetingKey=" + meetingKey + ")" : "");
 		int failed = 0;
 		for (Meeting meeting : meetings) {
 			failed += ingestMeeting(meeting);
 		}
 
-		if (failed == 0) {
+		if (failed > 0) {
+			LOG.warn("Ingestion finished with {} failed session(s) - rerun to resume", failed);
+		} else if (singleMeeting) {
+			// Don't write the bucket-root lock: only this one meeting was ingested, the rest of the
+			// year is still missing and must remain loadable.
+			LOG.info("Ingestion finished for meetingKey={} - bucket NOT locked (single-meeting run)", meetingKey);
+		} else {
 			writeBucketLock();
 			LOG.info("Ingestion finished - bucket locked");
-		} else {
-			LOG.warn("Ingestion finished with {} failed session(s) - .lock not written, rerun to resume", failed);
 		}
 	}
 
