@@ -9,11 +9,14 @@ public class StorageKeyBuilder {
 
 	private static final String JSONL_GZ = ".jsonl.gz";
 
+	// year=2023/meeting=1219_singapore
+	public String meetingPrefix(Meeting meeting) {
+		return "year=%d/meeting=%d_%s".formatted(meeting.year(), meeting.meetingKey(), slug(meeting.meetingName()));
+	}
+
 	// year=2023/meeting=1219_singapore/session=9165_race
 	public String sessionPrefix(Meeting meeting, Session session) {
-		String sessionSlug = slug(session.sessionName());
-		String meetingSlug = slug(meeting.meetingName());
-		return "year=%d/meeting=%d_%s/session=%d_%s".formatted(meeting.year(), meeting.meetingKey(), meetingSlug, session.sessionKey(), sessionSlug);
+		return meetingPrefix(meeting) + "/session=%d_%s".formatted(session.sessionKey(), slug(session.sessionName()));
 	}
 
 	// year=.../session=.../drivers.jsonl.gz
@@ -34,6 +37,11 @@ public class StorageKeyBuilder {
 	// .lock  (at the bucket root - marks the entire ingestion complete)
 	public String bucketLockKey() {
 		return ".lock";
+	}
+
+	// year=.../meeting=.../.lock  (marks one meeting fully ingested)
+	public String meetingLockKey(Meeting meeting) {
+		return meetingPrefix(meeting) + "/.lock";
 	}
 
 	private String slug(String value) {

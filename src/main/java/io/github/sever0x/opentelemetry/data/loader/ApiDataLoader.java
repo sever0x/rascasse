@@ -55,8 +55,9 @@ public class ApiDataLoader {
 		Long meetingKey = ingestionProperties.getMeetingKey();
 		boolean singleMeeting = meetingKey != null;
 
-		// The bucket-root lock means the *whole year* is ingested. It only applies to full runs:
-		// a single-meeting run is guarded by its own session manifests, so don't short-circuit on it.
+		// Two lock levels: the bucket-root lock means the *whole year* is ingested (full runs
+		// short-circuit on it before any API call), and each meeting carries its own lock
+		// (checked in ingestMeeting), so completed meetings are skipped in either mode.
 		if (!singleMeeting && blobStore.exists(ingestionProperties.getBucket(), storageKeyBuilder.bucketLockKey())) {
 			LOG.info("Bucket '{}' already fully ingested (.lock present) - nothing to do", ingestionProperties.getBucket());
 			return;
@@ -76,16 +77,22 @@ public class ApiDataLoader {
 		if (failed > 0) {
 			LOG.warn("Ingestion finished with {} failed session(s) - rerun to resume", failed);
 		} else if (singleMeeting) {
-			// Don't write the bucket-root lock: only this one meeting was ingested, the rest of the
-			// year is still missing and must remain loadable.
-			LOG.info("Ingestion finished for meetingKey={} - bucket NOT locked (single-meeting run)", meetingKey);
+			// The meeting's own lock was written in ingestMeeting; the bucket-root lock stays off
+			// because the rest of the year is still missing and must remain loadable.
+			LOG.info("Ingestion finished for meetingKey={}", meetingKey);
 		} else {
-			writeBucketLock();
+			writeLock(storageKeyBuilder.bucketLockKey());
 			LOG.info("Ingestion finished - bucket locked");
 		}
 	}
 
 	private int ingestMeeting(Meeting meeting) {
+		String lockKey = storageKeyBuilder.meetingLockKey(meeting);
+		if (blobStore.exists(ingestionProperties.getBucket(), lockKey)) {
+			LOG.info("Meeting meetingKey={} '{}' - skipped, already fully ingested (.lock present)", meeting.meetingKey(), meeting.meetingName());
+			return 0;
+		}
+
 		List<Session> sessions = apiRetriever.getSessionsByMeeting(meeting.meetingKey());
 		LOG.info("Meeting meetingKey={} '{}' - {} session(s)", meeting.meetingKey(), meeting.meetingName(), sessions.size());
 		int failed = 0;
@@ -98,6 +105,11 @@ public class ApiDataLoader {
 				LOG.error("Session sessionKey={} '{}' failed - will resume on next run", session.sessionKey(), session.sessionName(), e);
 				failed++;
 			}
+		}
+
+		if (failed == 0) {
+			writeLock(lockKey);
+			LOG.info("Meeting meetingKey={} '{}' complete - locked", meeting.meetingKey(), meeting.meetingName());
 		}
 		return failed;
 	}
@@ -249,9 +261,8 @@ public class ApiDataLoader {
 		blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
 	}
 
-	private void writeBucketLock() {
+	private void writeLock(String key) {
 		byte[] bytes = Instant.now().toString().getBytes(StandardCharsets.UTF_8);
-		String key = storageKeyBuilder.bucketLockKey();
 		blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
 	}
 
