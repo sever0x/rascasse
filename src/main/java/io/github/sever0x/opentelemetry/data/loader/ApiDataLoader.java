@@ -206,6 +206,9 @@ public class ApiDataLoader {
 		LOG.info("  fetching {}...", endpoint);
 		List<?> records = fetcher.get();
 		if (records.isEmpty()) {
+			// Checkpoint the empty result too (no blob written): otherwise every resume
+			// re-fetches all "no data" endpoints, wasting the 30 req/min budget.
+			recordEntry(meeting, session, new SessionManifest.FileEntry(key, 0, 0), out, doneKeys);
 			LOG.info("  {}: no data", endpoint);
 			return;
 		}
