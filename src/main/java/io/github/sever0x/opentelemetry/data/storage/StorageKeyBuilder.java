@@ -19,14 +19,29 @@ public class StorageKeyBuilder {
 		return meetingPrefix(meeting) + "/session=%d_%s".formatted(session.sessionKey(), slug(session.sessionName()));
 	}
 
+	// drivers.jsonl.gz  (relative to the session directory - stored in the manifest)
+	public String simpleFile(String endpoint) {
+		return endpoint + JSONL_GZ;
+	}
+
+	// car_data/part-000.jsonl.gz  (relative to the session directory - stored in the manifest)
+	public String partFile(String dir, int partIndex) {
+		return dir + "/part-%03d".formatted(partIndex) + JSONL_GZ;
+	}
+
 	// year=.../session=.../drivers.jsonl.gz
 	public String simpleKey(Meeting meeting, Session session, String endpoint) {
-		return sessionPrefix(meeting, session) + "/" + endpoint + JSONL_GZ;
+		return resolve(meeting, session, simpleFile(endpoint));
 	}
 
 	// year=.../session=.../car_data/part-000.jsonl.gz
 	public String partKey(Meeting meeting, Session session, String dir, int partIndex) {
-		return sessionPrefix(meeting, session) + "/" + dir + "/part-%03d".formatted(partIndex) + JSONL_GZ;
+		return resolve(meeting, session, partFile(dir, partIndex));
+	}
+
+	// full blob key for a path stored relative to the session directory in the manifest
+	public String resolve(Meeting meeting, Session session, String relativeFile) {
+		return sessionPrefix(meeting, session) + "/" + relativeFile;
 	}
 
 	// year=.../session=.../_manifest.json
