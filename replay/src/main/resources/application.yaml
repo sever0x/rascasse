@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: opentelemetry-replay
+
+blob-store:
+  local:
+    root-directory: ./blob-store
+
+# Phase-2 placeholders (no code reads these yet - see docs/DESIGN-phase2-replay.md):
+# replay:
+#   session-key: 9087
+#   speed: 10
+#   bucket: f1-telemetry-raw

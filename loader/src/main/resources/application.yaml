@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: opentelemetry-loader
+
+blob-store:
+  local:
+    root-directory: ./blob-store
+
+ingestion:
+  bucket: f1-telemetry-raw
+  # Restrict ingestion to a single Grand Prix weekend (meeting_key from /meetings?year=2023).
+  # Leave unset/commented to ingest the whole 2023 season. 1210 = Monaco GP (Monte Carlo).
+  meeting-key: 1210
+  # Sub-window size for a single OpenF1 request. ~2 min is the sweet spot:
+  # response time grows super-linearly with window size, so larger is slower.
+  window-duration-minutes: 2
+  # Wall-clock span covered by one part file. Also the resume granularity:
+  # a crash re-does at most one part.
+  part-duration-minutes: 10
