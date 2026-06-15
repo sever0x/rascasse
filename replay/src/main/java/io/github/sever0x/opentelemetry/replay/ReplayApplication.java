@@ -1,15 +1,12 @@
 package io.github.sever0x.opentelemetry.replay;
 
+import io.github.sever0x.opentelemetry.replay.properties.ReplayProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
-/**
- * Replay service entry point (phase 2). The pipeline (ManifestReader, StreamReader, KWayMerger,
- * ReplayClock, KafkaEventProducer) is not implemented yet - this is the buildable skeleton from
- * step 0 of the multi-module split. It already gets the shared archive beans from
- * {@code opentelemetry-common} via auto-configuration.
- */
 @SpringBootApplication
+@EnableConfigurationProperties(ReplayProperties.class)
 public class ReplayApplication {
 
 	public static void main(String[] args) {
