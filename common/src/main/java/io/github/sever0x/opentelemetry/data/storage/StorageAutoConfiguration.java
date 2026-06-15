@@ -1,5 +1,6 @@
 package io.github.sever0x.opentelemetry.data.storage;
 
+import io.github.sever0x.opentelemetry.data.storage.index.SessionIndexReader;
 import io.github.sever0x.opentelemetry.data.storage.serialization.TelemetrySerializer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -35,5 +36,11 @@ public class StorageAutoConfiguration {
 	@ConditionalOnMissingBean
 	public TelemetrySerializer telemetrySerializer(ObjectMapper objectMapper) {
 		return new TelemetrySerializer(objectMapper);
+	}
+
+	@Bean
+	@ConditionalOnMissingBean
+	public SessionIndexReader sessionIndexReader(BlobStore blobStore, StorageKeyBuilder storageKeyBuilder, ObjectMapper objectMapper) {
+		return new SessionIndexReader(blobStore, storageKeyBuilder, objectMapper);
 	}
 }

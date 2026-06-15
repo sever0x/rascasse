@@ -44,6 +44,11 @@ public class StorageKeyBuilder {
 		return sessionPrefix(session) + "/_manifest.json";
 	}
 
+	// index/sessions.json  (at the bucket root - the catalogue of ingested sessions)
+	public String indexKey() {
+		return "index/sessions.json";
+	}
+
 	// .lock  (at the bucket root - marks the entire ingestion complete)
 	public String bucketLockKey() {
 		return ".lock";
