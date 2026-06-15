@@ -7,7 +7,6 @@ import io.github.sever0x.opentelemetry.data.storage.BlobStore;
 import io.github.sever0x.opentelemetry.data.storage.MeetingCoordinates;
 import io.github.sever0x.opentelemetry.data.storage.SessionCoordinates;
 import io.github.sever0x.opentelemetry.data.storage.StorageKeyBuilder;
-import io.github.sever0x.opentelemetry.data.storage.index.SessionIndex;
 import io.github.sever0x.opentelemetry.data.storage.manifest.SessionManifest;
 import io.github.sever0x.opentelemetry.data.storage.manifest.SessionManifest.IngestInfo;
 import io.github.sever0x.opentelemetry.data.storage.manifest.SessionManifest.SessionInfo;
@@ -67,6 +66,17 @@ public class ApiDataLoader {
 	}
 
 	public void load() {
+		// Always rebuild the session catalogue from whatever is on disk, on every run - even the
+		// short-circuit paths below. This keeps the index in step with the archive (heals a deleted
+		// index, picks up meetings skipped via their .lock) regardless of how this run exits.
+		try {
+			ingest();
+		} finally {
+			sessionIndexWriter.reindex(ingestionProperties.getBucket());
+		}
+	}
+
+	private void ingest() {
 		Long meetingKey = ingestionProperties.getMeetingKey();
 		boolean singleMeeting = meetingKey != null;
 
@@ -136,8 +146,6 @@ public class ApiDataLoader {
 		SessionManifest existing = loadExistingManifest(meeting, session);
 		if (existing != null && existing.ingest() != null && existing.ingest().complete()) {
 			LOG.info("Session sessionKey={} '{}' - skipped, already complete", session.sessionKey(), session.sessionName());
-			// Re-affirm the catalogue entry so the index self-heals if it was deleted or lost.
-			indexSession(meeting, session, existing.session());
 			return;
 		}
 
@@ -176,7 +184,6 @@ public class ApiDataLoader {
 				(from, to) -> apiRetriever.getLocationBySessionWindow(sk, from, to), streams, timeRange);
 
 		writeManifest(meeting, session, streams, timeRange, true);
-		indexSession(meeting, session, sessionInfo(meeting, session));
 
 		long totalRecords = streams.values().stream().mapToLong(StreamEntry::records).sum();
 		long totalBytes = streams.values().stream().mapToLong(StreamEntry::sizeBytes).sum();
@@ -337,17 +344,6 @@ public class ApiDataLoader {
 		byte[] bytes = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(manifest);
 		String key = storageKeyBuilder.manifestKey(coords(meeting, session));
 		blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
-	}
-
-	/** Upserts the session into the bucket-level catalogue, storing the resolved archive path explicitly. */
-	private void indexSession(Meeting meeting, Session session, SessionInfo info) {
-		String path = storageKeyBuilder.sessionPrefix(coords(meeting, session));
-		SessionIndex.Entry entry = new SessionIndex.Entry(
-				info.sessionKey(), info.meetingKey(), info.year(),
-				info.country(), info.circuit(), info.meetingName(),
-				info.sessionName(), info.sessionType(),
-				info.dateStart(), info.dateEnd(), path, true);
-		sessionIndexWriter.upsert(ingestionProperties.getBucket(), entry);
 	}
 
 	private SessionInfo sessionInfo(Meeting meeting, Session session) {

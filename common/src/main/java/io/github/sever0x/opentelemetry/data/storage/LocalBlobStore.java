@@ -6,6 +6,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.stream.Stream;
 
 public class LocalBlobStore implements BlobStore {
 
@@ -42,6 +44,23 @@ public class LocalBlobStore implements BlobStore {
 	@Override
 	public boolean exists(String bucket, String key) {
 		return Files.exists(resolve(bucket, key));
+	}
+
+	@Override
+	public List<String> list(String bucket, String prefix) {
+		Path bucketDirectory = rootDirectory.resolve(bucket).normalize();
+		if (!Files.isDirectory(bucketDirectory)) {
+			return List.of();
+		}
+		try (Stream<Path> walk = Files.walk(bucketDirectory)) {
+			return walk.filter(Files::isRegularFile)
+					.map(p -> bucketDirectory.relativize(p).toString().replace('\\', '/'))
+					.filter(key -> key.startsWith(prefix))
+					.sorted()
+					.toList();
+		} catch (IOException e) {
+			throw new UncheckedIOException("Failed to list objects %s/%s".formatted(bucket, prefix), e);
+		}
 	}
 
 	private Path resolve(String bucket, String key) {
