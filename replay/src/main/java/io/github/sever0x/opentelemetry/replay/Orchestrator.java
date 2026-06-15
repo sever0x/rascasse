@@ -1,7 +1,7 @@
 package io.github.sever0x.opentelemetry.replay;
 
 import io.github.sever0x.opentelemetry.replay.reader.ManifestReader;
-import io.github.sever0x.opentelemetry.replay.reader.ManifestStream;
+import io.github.sever0x.opentelemetry.replay.reader.ResolvedManifest;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +16,7 @@ public class Orchestrator implements CommandLineRunner {
 
 	@Override
 	public void run(String... args) throws Exception {
-		ManifestStream manifestStream = manifestReader.read4Session();
+		ResolvedManifest manifest = manifestReader.readForSession();
+		manifest.streams().forEach(s -> System.out.println(s.type() + " -> " + s.files()));
 	}
 }

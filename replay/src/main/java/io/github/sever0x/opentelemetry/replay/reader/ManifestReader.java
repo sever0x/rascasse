@@ -6,13 +6,13 @@ import io.github.sever0x.opentelemetry.data.storage.index.SessionIndexReader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.SessionManifest;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.replay.properties.ReplayProperties;
-import jakarta.annotation.Nullable;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 @Component
 public class ManifestReader {
@@ -32,40 +32,42 @@ public class ManifestReader {
 		this.blobStore = blobStore;
 	}
 
-	@Nullable
-	public ManifestStream read4Session() {
+	public ResolvedManifest readForSession() {
 		long sessionKey = replayProperties.getSessionKey();
-		var manifestStream = new ManifestStream();
 		if (sessionKey < 1) {
-			return manifestStream;
+			throw new IllegalStateException("replay.session-key must be set (> 0)");
 		}
 
-		Optional<SessionIndex.Entry> entry = sessionIndexReader.findSession(replayProperties.getBucket(), sessionKey);
-		entry.ifPresent(session -> {
-			var manifest = objectMapper.readValue(blobStore.getObject(replayProperties.getBucket(), session.path() + "/_manifest.json"), SessionManifest.class);
-			manifestStream.setStreams(getAllFiles(manifest, session.path()));
-		});
-		return manifestStream;
+		String bucket = replayProperties.getBucket();
+		SessionIndex.Entry session = sessionIndexReader.findSession(bucket, sessionKey).orElseThrow(() -> new IllegalStateException("session-key %d not found in index".formatted(sessionKey)));
+
+		SessionManifest manifest = objectMapper.readValue(blobStore.getObject(bucket, session.path() + "/_manifest.json"), SessionManifest.class);
+
+		return new ResolvedManifest(sessionKey, sessionStart(manifest), resolveStreams(manifest, session.path()));
 	}
 
-	private List<ResolvedStream> getAllFiles(SessionManifest manifest, String path) {
+	private List<ResolvedStream> resolveStreams(SessionManifest manifest, String path) {
 		List<ResolvedStream> streams = new ArrayList<>();
 		for (SessionManifest.StreamEntry stream : manifest.streams()) {
 			if (stream.records() == 0) {
+				// Empty checkpoint: the loader recorded the stream but wrote no blob - the file is absent.
 				continue;
 			}
-			var resolvedStream = new ResolvedStream(StreamType.valueOf(stream.type()), new ArrayList<>());
+			List<String> files = new ArrayList<>();
 			if (stream.chunks() == null || stream.chunks().isEmpty()) {
-				resolvedStream.files().add(path + "/" + stream.file());
+				files.add(path + "/" + stream.file());
 			} else {
 				for (SessionManifest.StreamEntry.Chunk chunk : stream.chunks()) {
-					resolvedStream.files().add(path + "/" + chunk.file());
+					files.add(path + "/" + chunk.file());
 				}
 			}
-			streams.add(resolvedStream);
+			streams.add(new ResolvedStream(StreamType.valueOf(stream.type()), files));
 		}
 		return streams;
 	}
 
-
+	private Instant sessionStart(SessionManifest manifest) {
+		String dateStart = manifest.session() != null ? manifest.session().dateStart() : null;
+		return dateStart != null ? OffsetDateTime.parse(dateStart).toInstant() : null;
+	}
 }
