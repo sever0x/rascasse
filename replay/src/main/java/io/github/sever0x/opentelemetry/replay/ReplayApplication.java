@@ -10,10 +10,10 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 @EnableConfigurationProperties(ReplayProperties.class)
 public class ReplayApplication implements CommandLineRunner {
 
-	private final Reader reader;
+	private final ManifestReader manifestReader;
 
-	public ReplayApplication(Reader reader) {
-		this.reader = reader;
+	public ReplayApplication(ManifestReader manifestReader) {
+		this.manifestReader = manifestReader;
 	}
 
 	public static void main(String[] args) {
@@ -22,6 +22,6 @@ public class ReplayApplication implements CommandLineRunner {
 
 	@Override
 	public void run(String... args) throws Exception {
-		reader.read();
+		manifestReader.read4Session();
 	}
 }

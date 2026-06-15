@@ -4,6 +4,7 @@ import io.github.sever0x.opentelemetry.data.storage.BlobStore;
 import io.github.sever0x.opentelemetry.data.storage.index.SessionIndex;
 import io.github.sever0x.opentelemetry.data.storage.index.SessionIndexReader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.SessionManifest;
+import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.replay.properties.ReplayProperties;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -13,7 +14,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Component
-public class Reader {
+public class ManifestReader {
 
 	private final ReplayProperties replayProperties;
 
@@ -23,14 +24,14 @@ public class Reader {
 
 	private final BlobStore blobStore;
 
-	public Reader(ReplayProperties replayProperties, SessionIndexReader sessionIndexReader, ObjectMapper objectMapper, BlobStore blobStore) {
+	public ManifestReader(ReplayProperties replayProperties, SessionIndexReader sessionIndexReader, ObjectMapper objectMapper, BlobStore blobStore) {
 		this.replayProperties = replayProperties;
 		this.sessionIndexReader = sessionIndexReader;
 		this.objectMapper = objectMapper;
 		this.blobStore = blobStore;
 	}
 
-	public void read() {
+	public void read4Session() {
 		long sessionKey = replayProperties.getSessionKey();
 		if (sessionKey < 1) {
 			return;
@@ -39,19 +40,28 @@ public class Reader {
 		Optional<SessionIndex.Entry> entry = sessionIndexReader.findSession(replayProperties.getBucket(), sessionKey);
 		entry.ifPresent(session -> {
 			var manifest = objectMapper.readValue(blobStore.getObject(replayProperties.getBucket(), session.path() + "/_manifest.json"), SessionManifest.class);
-			System.out.println(getAllFiles(manifest));
+			System.out.println(getAllFiles(manifest, session.path()));
 		});
 	}
 
-	private List<String> getAllFiles(SessionManifest manifest) {
-		List<String> files = new ArrayList<>();
+	private List<ResolvedStream> getAllFiles(SessionManifest manifest, String path) {
+		List<ResolvedStream> streams = new ArrayList<>();
 		for (SessionManifest.StreamEntry stream : manifest.streams()) {
-			if (stream.chunks().isEmpty()) {
-				files.add(stream.file());
-			} else {
-
+			if (stream.records() == 0) {
+				continue;
 			}
+			var resolvedStream = new ResolvedStream(StreamType.valueOf(stream.type()), new ArrayList<>());
+			if (stream.chunks() == null || stream.chunks().isEmpty()) {
+				resolvedStream.files().add(path + "/" + stream.file());
+			} else {
+				for (SessionManifest.StreamEntry.Chunk chunk : stream.chunks()) {
+					resolvedStream.files().add(path + "/" + chunk.file());
+				}
+			}
+			streams.add(resolvedStream);
 		}
-		return files;
+		return streams;
 	}
+
+	record ResolvedStream(StreamType type, List<String> files) {}
 }
