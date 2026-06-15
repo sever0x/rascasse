@@ -1,4 +1,4 @@
-package io.github.sever0x.opentelemetry.replay;
+package io.github.sever0x.opentelemetry.replay.reader;
 
 import io.github.sever0x.opentelemetry.data.storage.BlobStore;
 import io.github.sever0x.opentelemetry.data.storage.index.SessionIndex;
@@ -6,6 +6,7 @@ import io.github.sever0x.opentelemetry.data.storage.index.SessionIndexReader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.SessionManifest;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.replay.properties.ReplayProperties;
+import jakarta.annotation.Nullable;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -31,17 +32,20 @@ public class ManifestReader {
 		this.blobStore = blobStore;
 	}
 
-	public void read4Session() {
+	@Nullable
+	public ManifestStream read4Session() {
 		long sessionKey = replayProperties.getSessionKey();
+		var manifestStream = new ManifestStream();
 		if (sessionKey < 1) {
-			return;
+			return manifestStream;
 		}
 
 		Optional<SessionIndex.Entry> entry = sessionIndexReader.findSession(replayProperties.getBucket(), sessionKey);
 		entry.ifPresent(session -> {
 			var manifest = objectMapper.readValue(blobStore.getObject(replayProperties.getBucket(), session.path() + "/_manifest.json"), SessionManifest.class);
-			System.out.println(getAllFiles(manifest, session.path()));
+			manifestStream.setStreams(getAllFiles(manifest, session.path()));
 		});
+		return manifestStream;
 	}
 
 	private List<ResolvedStream> getAllFiles(SessionManifest manifest, String path) {
@@ -63,5 +67,5 @@ public class ManifestReader {
 		return streams;
 	}
 
-	record ResolvedStream(StreamType type, List<String> files) {}
+
 }
