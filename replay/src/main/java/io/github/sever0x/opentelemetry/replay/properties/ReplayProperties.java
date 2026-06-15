@@ -7,7 +7,7 @@ public class ReplayProperties {
 
 	private long sessionKey;
 
-	private int speed;
+	private int speed = 1;
 
 	private String bucket;
 
