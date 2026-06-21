@@ -29,7 +29,7 @@ public enum StreamType {
 	STINTS              ("stints",               PartKey.DRIVER,  null,         false, Role.DERIVED_TIME),
 	STARTING_GRID       ("starting_grid",        PartKey.SESSION, null,         false, Role.STATIC),
 	SESSION_RESULT      ("session_result",       PartKey.SESSION, null,         false, Role.STATIC),
-	TEAM_RADIO          ("team_radio",           PartKey.DRIVER,  "date",       false, Role.STATIC),
+	TEAM_RADIO          ("team_radio",           PartKey.DRIVER,  "date",       false, Role.TIMESERIES),
 	OVERTAKES           ("overtakes",            PartKey.SESSION, "date",       false, Role.TIMESERIES),
 	CHAMPIONSHIP_DRIVERS("championship_drivers", PartKey.SESSION, null,         false, Role.STATIC),
 	CHAMPIONSHIP_TEAMS  ("championship_teams",   PartKey.SESSION, null,         false, Role.STATIC),
