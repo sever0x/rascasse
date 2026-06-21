@@ -1,6 +1,6 @@
 package io.github.sever0x.opentelemetry.replay.messaging;
 
-import io.github.sever0x.opentelemetry.replay.event.RawEvent;
+import io.github.sever0x.opentelemetry.event.RawEvent;
 import org.springframework.stereotype.Component;
 
 @Component

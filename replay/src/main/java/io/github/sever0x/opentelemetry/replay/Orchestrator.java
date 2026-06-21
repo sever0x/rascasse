@@ -1,7 +1,7 @@
 package io.github.sever0x.opentelemetry.replay;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
-import io.github.sever0x.opentelemetry.replay.event.RawEvent;
+import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.replay.messaging.EventSink;
 import io.github.sever0x.opentelemetry.replay.reader.JsonReader;
 import io.github.sever0x.opentelemetry.replay.reader.ManifestReader;

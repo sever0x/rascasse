@@ -1,4 +1,4 @@
-package io.github.sever0x.opentelemetry.replay.event;
+package io.github.sever0x.opentelemetry.event;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import tools.jackson.databind.JsonNode;
