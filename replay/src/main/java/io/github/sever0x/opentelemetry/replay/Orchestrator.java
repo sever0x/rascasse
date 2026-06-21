@@ -1,16 +1,20 @@
 package io.github.sever0x.opentelemetry.replay;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
+import io.github.sever0x.opentelemetry.event.RawEvent;
+import io.github.sever0x.opentelemetry.replay.merge.KWayMerger;
 import io.github.sever0x.opentelemetry.replay.messaging.EventSink;
 import io.github.sever0x.opentelemetry.replay.reader.JsonReader;
 import io.github.sever0x.opentelemetry.replay.reader.ManifestReader;
 import io.github.sever0x.opentelemetry.replay.reader.ResolvedManifest;
 import io.github.sever0x.opentelemetry.replay.reader.ResolvedStream;
+import io.github.sever0x.opentelemetry.replay.reader.StreamReader;
 import jakarta.annotation.Nullable;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -43,11 +47,32 @@ public class Orchestrator implements CommandLineRunner {
 			streams.put(stream.type().role(), streamList);
 		}
 
-		for (ResolvedStream stream : streams.get(StreamType.Role.STATIC)) {
+		emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest);
+		replayTimeseries(streams.getOrDefault(StreamType.Role.TIMESERIES, List.of()), manifest);
+		// TODO DERIVED_TIME (stints): join with laps to derive event time, then feed into the merge.
+	}
+
+	/** Fire STATIC streams (drivers, results, ...) once before the broadcast - they carry no event time. */
+	private void emitStaticSnapshot(List<ResolvedStream> staticStreams, ResolvedManifest manifest) throws IOException {
+		for (ResolvedStream stream : staticStreams) {
 			for (String file : stream.files()) {
-				try(Stream<JsonNode> lines = jsonReader.readLines(file)) {
-					lines.forEach(node -> eventSink.send(new io.github.sever0x.opentelemetry.event.RawEvent(stream.type(), getDriverNumber(stream.type(), node), manifest.sessionStart(), node)));
+				try (Stream<JsonNode> lines = jsonReader.readLines(file)) {
+					lines.forEach(node -> eventSink.send(new RawEvent(stream.type(), getDriverNumber(stream.type(), node), manifest.sessionStart(), node)));
 				}
+			}
+		}
+	}
+
+	/** K-way merge the TIMESERIES streams into a single time-ordered stream and emit it. */
+	private void replayTimeseries(List<ResolvedStream> timeseries, ResolvedManifest manifest) {
+		List<StreamReader> readers = new ArrayList<>();
+		for (ResolvedStream stream : timeseries) {
+			readers.add(new StreamReader(stream, jsonReader, manifest.sessionStart()));
+		}
+		try (KWayMerger merger = new KWayMerger(readers)) {
+			while (merger.hasNext()) {
+				// TODO ReplayClock: sleep until the planned wall-clock time before sending.
+				eventSink.send(merger.next());
 			}
 		}
 	}
@@ -57,4 +82,5 @@ public class Orchestrator implements CommandLineRunner {
 		JsonNode value = node.get(type.partitionKey().field());
 		return value != null && !value.isNull() ? value.asString() : null;
 	}
+
 }
