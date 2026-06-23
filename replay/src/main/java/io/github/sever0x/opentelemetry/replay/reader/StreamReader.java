@@ -2,10 +2,10 @@ package io.github.sever0x.opentelemetry.replay.reader;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.event.RawEvent;
+import io.github.sever0x.opentelemetry.replay.merge.MergeSource;
 import jakarta.annotation.Nullable;
 import tools.jackson.databind.JsonNode;
 
-import java.io.Closeable;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Instant;
@@ -30,7 +30,7 @@ import java.util.stream.Stream;
  * <p>Only meant for {@link StreamType.Role#TIMESERIES} streams: it dereferences
  * {@link StreamType#timestampField()}, which is {@code null} for STATIC/DERIVED_TIME.
  */
-public class StreamReader implements Closeable {
+public class StreamReader implements MergeSource {
 
 	private final StreamType type;
 	private final JsonReader jsonReader;
@@ -51,19 +51,23 @@ public class StreamReader implements Closeable {
 		advance();
 	}
 
+	@Override
 	public boolean hasNext() {
 		return head != null;
 	}
 
+	@Override
 	public RawEvent peek() {
 		return head;
 	}
 
 	/** Event time of the current head - the merge comparator orders readers by this. */
+	@Override
 	public Instant peekTime() {
 		return head.getTime();
 	}
 
+	@Override
 	public RawEvent next() {
 		RawEvent current = head;
 		advance();

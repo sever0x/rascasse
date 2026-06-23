@@ -1,7 +1,6 @@
 package io.github.sever0x.opentelemetry.replay.merge;
 
 import io.github.sever0x.opentelemetry.event.RawEvent;
-import io.github.sever0x.opentelemetry.replay.reader.StreamReader;
 
 import java.io.Closeable;
 import java.util.Comparator;
@@ -11,26 +10,26 @@ import java.util.NoSuchElementException;
 import java.util.PriorityQueue;
 
 /**
- * K-way merge over several already-sorted {@link StreamReader} tapes (GUIDE-replay-merge-explained §4).
+ * K-way merge over several already-sorted {@link MergeSource} tapes.
  * The loader writes each stream sorted by event time, so a single globally-sorted stream is produced by
- * repeatedly taking the earliest head among the readers - a min-heap ordered by {@link StreamReader#peekTime()}.
+ * repeatedly taking the earliest head among the sources - a min-heap ordered by {@link MergeSource#peekTime()}.
  *
- * <p>Memory is O(number of streams), not O(number of records): the queue holds the readers
- * (bookmarks), never the data. Each {@link #next()} pops the earliest reader, takes one record, and
- * pushes the reader back if it still has rows.
+ * <p>Memory is O(number of streams), not O(number of records): the queue holds the sources
+ * (bookmarks), never the data. Each {@link #next()} pops the earliest source, takes one record, and
+ * pushes the source back if it still has rows.
  */
 public class KWayMerger implements Iterator<RawEvent>, Closeable {
 
-	private final PriorityQueue<StreamReader> queue = new PriorityQueue<>(Comparator.comparing(StreamReader::peekTime));
+	private final PriorityQueue<MergeSource> queue = new PriorityQueue<>(Comparator.comparing(MergeSource::peekTime));
 
-	private final List<StreamReader> readers;
+	private final List<MergeSource> sources;
 
-	public KWayMerger(List<StreamReader> readers) {
-		this.readers = readers;
+	public KWayMerger(List<MergeSource> sources) {
+		this.sources = sources;
 		// Step A (one-off): seed the queue with the head of every non-empty stream.
-		for (StreamReader reader : readers) {
-			if (reader.hasNext()) {
-				queue.add(reader);
+		for (MergeSource source : sources) {
+			if (source.hasNext()) {
+				queue.add(source);
 			}
 		}
 	}
@@ -42,8 +41,8 @@ public class KWayMerger implements Iterator<RawEvent>, Closeable {
 
 	@Override
 	public RawEvent next() {
-		// Step B (loop): earliest reader -> take one record -> return it if not exhausted.
-		StreamReader earliest = queue.poll();
+		// Step B (loop): earliest source -> take one record -> return it if not exhausted.
+		MergeSource earliest = queue.poll();
 		if (earliest == null) {
 			throw new NoSuchElementException();
 		}
@@ -56,8 +55,8 @@ public class KWayMerger implements Iterator<RawEvent>, Closeable {
 
 	@Override
 	public void close() {
-		for (StreamReader reader : readers) {
-			reader.close();
+		for (MergeSource source : sources) {
+			source.close();
 		}
 	}
 }

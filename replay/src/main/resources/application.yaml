@@ -8,7 +8,7 @@ blob-store:
 
 replay:
   session-key: 9094
-  speed: 20
+  speed: 50
   bucket: f1-telemetry-raw
 
 logging:
