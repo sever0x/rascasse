@@ -35,3 +35,4 @@ build/
 ### project ###
 blob-store/
 docs/
+logs/
