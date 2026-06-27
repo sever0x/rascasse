@@ -3,7 +3,6 @@ package io.github.sever0x.opentelemetry.replay.reader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.replay.merge.MergeSource;
-import jakarta.annotation.Nullable;
 import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
@@ -35,6 +34,7 @@ public class StreamReader implements MergeSource {
 	private final StreamType type;
 	private final JsonReader jsonReader;
 	private final Instant sessionStart;
+	private final long sessionKey;
 	private final Iterator<String> remainingFiles;
 
 	private Stream<JsonNode> currentStream;
@@ -43,10 +43,11 @@ public class StreamReader implements MergeSource {
 	/** Current "peeked" record, head of this tape; {@code null} once the stream is exhausted. */
 	private RawEvent head;
 
-	public StreamReader(ResolvedStream stream, JsonReader jsonReader, Instant sessionStart) {
+	public StreamReader(ResolvedStream stream, JsonReader jsonReader, Instant sessionStart, long sessionKey) {
 		this.type = stream.type();
 		this.jsonReader = jsonReader;
 		this.sessionStart = sessionStart;
+		this.sessionKey = sessionKey;
 		this.remainingFiles = stream.files().iterator();
 		advance();
 	}
@@ -64,7 +65,7 @@ public class StreamReader implements MergeSource {
 	/** Event time of the current head - the merge comparator orders readers by this. */
 	@Override
 	public Instant peekTime() {
-		return head.getTime();
+		return head.eventTime();
 	}
 
 	@Override
@@ -101,7 +102,7 @@ public class StreamReader implements MergeSource {
 	}
 
 	private RawEvent toEvent(JsonNode node) {
-		return new RawEvent(type, key(node), eventTime(node), node);
+		return RawEvent.of(sessionKey, type, eventTime(node), node);
 	}
 
 	private Instant eventTime(JsonNode node) {
@@ -112,12 +113,6 @@ public class StreamReader implements MergeSource {
 			return sessionStart;
 		}
 		return OffsetDateTime.parse(value.asString()).toInstant();
-	}
-
-	@Nullable
-	private String key(JsonNode node) {
-		JsonNode value = node.get(type.partitionKey().field());
-		return value != null && !value.isNull() ? value.asString() : null;
 	}
 
 	private void closeCurrent() {

@@ -12,9 +12,9 @@ public class ConsoleEventSink implements EventSink {
 
 	@Override
 	public void send(RawEvent event) {
-		log.info("[{}][{}] {} {}",
-				event.getStreamType().id(), event.getKey(),
-				event.getTime() != null ? event.getTime() : "(snapshot)",
-				event.getPayload());
+		log.info("[{}][drv={}] {} {}",
+				event.type(), event.driverNumber(),
+				event.eventTime() != null ? event.eventTime() : "(snapshot)",
+				event.payload());
 	}
 }

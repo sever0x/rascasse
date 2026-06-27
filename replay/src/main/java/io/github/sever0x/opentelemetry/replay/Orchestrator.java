@@ -75,11 +75,11 @@ public class Orchestrator implements CommandLineRunner {
 	private List<MergeSource> buildSources(List<ResolvedStream> timeseries, List<ResolvedStream> derivedTime, ResolvedManifest manifest) {
 		List<MergeSource> sources = new ArrayList<>();
 		for (ResolvedStream stream : timeseries) {
-			sources.add(new StreamReader(stream, jsonReader, manifest.sessionStart()));
+			sources.add(new StreamReader(stream, jsonReader, manifest.sessionStart(), manifest.sessionKey()));
 		}
 		ResolvedStream laps = findStream(timeseries, StreamType.LAPS);
 		for (ResolvedStream stream : derivedTime) {
-			List<RawEvent> events = stintTimeResolver.resolve(stream, laps, manifest.sessionStart());
+			List<RawEvent> events = stintTimeResolver.resolve(stream, laps, manifest.sessionStart(), manifest.sessionKey());
 			sources.add(new InMemoryTape(events));
 		}
 		return sources;
@@ -102,7 +102,7 @@ public class Orchestrator implements CommandLineRunner {
 		for (ResolvedStream stream : staticStreams) {
 			for (String file : stream.files()) {
 				try (Stream<JsonNode> lines = jsonReader.readLines(file)) {
-					lines.forEach(node -> eventSink.send(new RawEvent(stream.type(), getDriverNumber(stream.type(), node), manifest.sessionStart(), node)));
+					lines.forEach(node -> eventSink.send(RawEvent.of(manifest.sessionKey(), stream.type(), manifest.sessionStart(), node)));
 				}
 			}
 		}
@@ -118,24 +118,18 @@ public class Orchestrator implements CommandLineRunner {
 			while (merger.hasNext()) {
 				var rawEvent = merger.next();
 				if (prevTime != null) {
-					long sleepTime = Duration.between(prevTime, rawEvent.getTime()).toMillis() / replayProperties.getSpeed();
+					long sleepTime = Duration.between(prevTime, rawEvent.eventTime()).toMillis() / replayProperties.getSpeed();
 					if (sleepTime > 0) {
 						Thread.sleep(sleepTime);
 					}
 				}
 				eventSink.send(rawEvent);
-				prevTime = rawEvent.getTime();
+				prevTime = rawEvent.eventTime();
 			}
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			LOG.warn("Replay timeseries interrupted", e);
 		}
-	}
-
-	@Nullable
-	private String getDriverNumber(StreamType type, JsonNode node) {
-		JsonNode value = node.get(type.partitionKey().field());
-		return value != null && !value.isNull() ? value.asString() : null;
 	}
 
 }

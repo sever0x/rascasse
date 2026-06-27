@@ -21,6 +21,7 @@ class StintTimeResolverTest {
 	private static final String LAPS_FILE = "laps.jsonl.gz";
 	private static final String STINTS_FILE = "stints.jsonl.gz";
 	private static final Instant SESSION_START = Instant.parse("2023-09-17T12:00:00Z");
+	private static final long SESSION_KEY = 9165;
 
 	private final ObjectMapper mapper = new ObjectMapper();
 	private final JsonReader jsonReader = mock(JsonReader.class);
@@ -39,11 +40,11 @@ class StintTimeResolverTest {
 				"""
 				{"driver_number":1,"stint_number":2,"lap_start":20}""");
 
-		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START);
+		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY);
 
-		assertThat(events).extracting(RawEvent::getStreamType).containsOnly(StreamType.STINTS);
-		assertThat(events).extracting(RawEvent::getKey).containsExactly("1", "1");
-		assertThat(events).extracting(RawEvent::getTime).containsExactly(Instant.parse("2023-09-17T13:00:00Z"), Instant.parse("2023-09-17T13:30:00Z"));
+		assertThat(events).extracting(RawEvent::type).containsOnly(StreamType.STINTS.id());
+		assertThat(events).extracting(RawEvent::driverNumber).containsExactly(1, 1);
+		assertThat(events).extracting(RawEvent::eventTime).containsExactly(Instant.parse("2023-09-17T13:00:00Z"), Instant.parse("2023-09-17T13:30:00Z"));
 	}
 
 	@Test
@@ -63,9 +64,9 @@ class StintTimeResolverTest {
 				"""
 				{"driver_number":1,"stint_number":3,"lap_start":99}""");
 
-		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START);
+		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY);
 
-		assertThat(events).extracting(RawEvent::getTime).containsExactly(SESSION_START, SESSION_START, Instant.parse("2023-09-17T13:20:00Z"));
+		assertThat(events).extracting(RawEvent::eventTime).containsExactly(SESSION_START, SESSION_START, Instant.parse("2023-09-17T13:20:00Z"));
 	}
 
 	@Test
@@ -86,9 +87,9 @@ class StintTimeResolverTest {
 				"""
 				{"driver_number":1,"stint_number":2,"lap_start":15}""");
 
-		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START);
+		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY);
 
-		assertThat(events).extracting(RawEvent::getTime)
+		assertThat(events).extracting(RawEvent::eventTime)
 				.containsExactly(
 						Instant.parse("2023-09-17T13:00:00Z"),
 						Instant.parse("2023-09-17T13:30:00Z"),
@@ -101,9 +102,9 @@ class StintTimeResolverTest {
 				"""
 				{"driver_number":1,"stint_number":1,"lap_start":1}""");
 
-		List<RawEvent> events = resolver.resolve(stints(), null, SESSION_START);
+		List<RawEvent> events = resolver.resolve(stints(), null, SESSION_START, SESSION_KEY);
 
-		assertThat(events).extracting(RawEvent::getTime).containsExactly(SESSION_START);
+		assertThat(events).extracting(RawEvent::eventTime).containsExactly(SESSION_START);
 	}
 
 	private void stubLaps(String... lines) throws IOException {

@@ -35,7 +35,7 @@ public class InMemoryTape implements MergeSource {
 
 	@Override
 	public Instant peekTime() {
-		return head.getTime();
+		return head.eventTime();
 	}
 
 	@Override
