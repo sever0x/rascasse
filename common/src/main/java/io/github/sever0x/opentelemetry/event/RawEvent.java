@@ -6,8 +6,7 @@ import tools.jackson.databind.JsonNode;
 import java.time.Instant;
 
 /**
- * The Kafka contract for one replayed OpenF1 record (DESIGN-phase2-replay §5.1). Lives in {@code common}
- * because the future stream-processor deserializes the very same envelope.
+ * The Kafka contract for one replayed OpenF1 record
  *
  * <ul>
  *   <li>{@code sessionKey} - the session being replayed; the routing key for SESSION-keyed streams.</li>
