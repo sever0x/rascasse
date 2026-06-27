@@ -50,6 +50,7 @@ public class Orchestrator implements CommandLineRunner {
 
 	@Override
 	public void run(String... args) throws Exception {
+		Instant wallStart = Instant.now();
 		ResolvedManifest manifest = manifestReader.readForSession();
 		Map<StreamType.Role, List<ResolvedStream>> streams = new HashMap<>();
 
@@ -63,7 +64,7 @@ public class Orchestrator implements CommandLineRunner {
 		List<ResolvedStream> derivedTime = streams.getOrDefault(StreamType.Role.DERIVED_TIME, List.of());
 
 		emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest);
-		replay(buildSources(timeseries, derivedTime, manifest));
+		replay(buildSources(timeseries, derivedTime, manifest), wallStart);
 	}
 
 	/**
@@ -112,19 +113,23 @@ public class Orchestrator implements CommandLineRunner {
 	 * K-way merge the time-ordered sources (TIMESERIES + derived stints) into a single stream and emit
 	 * it, holding the original tempo (scaled by {@code replay.speed}).
 	 */
-	private void replay(List<MergeSource> sources) {
-		Instant prevTime = null;
+	private void replay(List<MergeSource> sources, Instant wallStart) {
+		int speed = replayProperties.getSpeed();
+		Instant eventStart = null;
 		try (KWayMerger merger = new KWayMerger(sources)) {
 			while (merger.hasNext()) {
 				var rawEvent = merger.next();
-				if (prevTime != null) {
-					long sleepTime = Duration.between(prevTime, rawEvent.eventTime()).toMillis() / replayProperties.getSpeed();
-					if (sleepTime > 0) {
-						Thread.sleep(sleepTime);
+				if (eventStart == null) {
+					eventStart = rawEvent.eventTime();
+				} else {
+					long elapsedWallNs = Duration.between(eventStart, rawEvent.eventTime()).toNanos() / speed;
+					Instant deadline = wallStart.plusNanos(elapsedWallNs);
+					long sleepMillis = Duration.between(Instant.now(), deadline).toMillis();
+					if (sleepMillis > 0) {
+						Thread.sleep(sleepMillis);
 					}
 				}
 				eventSink.send(rawEvent);
-				prevTime = rawEvent.eventTime();
 			}
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
