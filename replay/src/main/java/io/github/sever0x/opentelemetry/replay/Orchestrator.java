@@ -27,12 +27,19 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.stream.Stream;
 
 @Component
 public class Orchestrator implements CommandLineRunner {
 
 	private final Logger LOG = LoggerFactory.getLogger(Orchestrator.class);
+
+	private final ConcurrentHashMap<String, Future<Void>> sessionLock = new ConcurrentHashMap<>();
+	private final ExecutorService executorService = Executors.newCachedThreadPool();
 
 	private final ManifestReader manifestReader;
 	private final JsonReader jsonReader;
@@ -51,7 +58,28 @@ public class Orchestrator implements CommandLineRunner {
 	@Override
 	public void run(String... args) throws Exception {
 		Instant wallStart = Instant.now();
-		ResolvedManifest manifest = manifestReader.readForSession();
+		long sessionKey = replayProperties.getSessionKey();
+
+		sessionLock.compute(String.valueOf(sessionKey), (key, existingFuture) -> {
+			if (existingFuture != null && !existingFuture.isDone()) {
+				LOG.debug("Session {} is already being replayed, skipping start", key);
+				return existingFuture;
+			}
+			return executorService.submit(() -> {
+				try {
+					doReplay(sessionKey, wallStart);
+				} catch (IOException e) {
+					LOG.error("Replay failed for session {}", key, e);
+				}
+				return null;
+			});
+		});
+
+		doReplay(sessionKey, wallStart);
+	}
+
+	private void doReplay(long sessionKey, Instant wallStart) throws IOException {
+		ResolvedManifest manifest = manifestReader.readForSession(sessionKey);
 		Map<StreamType.Role, List<ResolvedStream>> streams = new HashMap<>();
 
 		for (ResolvedStream stream : manifest.streams()) {

@@ -32,8 +32,7 @@ public class ManifestReader {
 		this.blobStore = blobStore;
 	}
 
-	public ResolvedManifest readForSession() {
-		long sessionKey = replayProperties.getSessionKey();
+	public ResolvedManifest readForSession(long sessionKey) {
 		if (sessionKey < 1) {
 			throw new IllegalStateException("replay.session-key must be set (> 0)");
 		}
