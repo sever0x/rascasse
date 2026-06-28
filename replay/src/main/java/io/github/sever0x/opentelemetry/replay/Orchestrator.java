@@ -56,7 +56,7 @@ public class Orchestrator implements CommandLineRunner {
 	}
 
 	@Override
-	public void run(String... args) throws Exception {
+	public void run(String... args) {
 		Instant wallStart = Instant.now();
 		long sessionKey = replayProperties.getSessionKey();
 
@@ -74,8 +74,6 @@ public class Orchestrator implements CommandLineRunner {
 				return null;
 			});
 		});
-
-		doReplay(sessionKey, wallStart);
 	}
 
 	private void doReplay(long sessionKey, Instant wallStart) throws IOException {
