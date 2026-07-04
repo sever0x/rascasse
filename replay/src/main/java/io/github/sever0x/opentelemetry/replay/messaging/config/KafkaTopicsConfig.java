@@ -5,9 +5,9 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaAdmin;
 
 import java.util.Arrays;
-import java.util.List;
 
 @Configuration
 public class KafkaTopicsConfig {
@@ -17,8 +17,11 @@ public class KafkaTopicsConfig {
 	private static final short REPLICATION_FACTOR = 1;
 
 	@Bean
-	public List<NewTopic> replayTopics() {
-		return Arrays.stream(StreamType.values()).map(this::toTopic).toList();
+	public KafkaAdmin.NewTopics replayTopics() {
+		NewTopic[] topics = Arrays.stream(StreamType.values())
+				.map(this::toTopic)
+				.toArray(NewTopic[]::new);
+		return new KafkaAdmin.NewTopics(topics);
 	}
 
 	private NewTopic toTopic(StreamType type) {
