@@ -11,6 +11,8 @@ public class ReplayProperties {
 
 	private String bucket;
 
+	private String sink = "kafka";
+
 	public long getSessionKey() {
 		return sessionKey;
 	}
@@ -33,5 +35,13 @@ public class ReplayProperties {
 
 	public void setBucket(String bucket) {
 		this.bucket = bucket;
+	}
+
+	public String getSink() {
+		return sink;
+	}
+
+	public void setSink(String sink) {
+		this.sink = sink;
 	}
 }
