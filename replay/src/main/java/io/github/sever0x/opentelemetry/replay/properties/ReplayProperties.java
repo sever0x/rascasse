@@ -3,7 +3,9 @@ package io.github.sever0x.opentelemetry.replay.properties;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
 
+@Validated
 @ConfigurationProperties(prefix = "replay")
 public class ReplayProperties {
 
