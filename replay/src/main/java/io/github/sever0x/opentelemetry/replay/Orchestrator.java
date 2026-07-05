@@ -68,7 +68,7 @@ public class Orchestrator implements CommandLineRunner {
 			return executorService.submit(() -> {
 				try {
 					doReplay(sessionKey, wallStart);
-				} catch (IOException e) {
+				} catch (Exception e) {
 					LOG.error("Replay failed for session {}", key, e);
 				}
 				return null;

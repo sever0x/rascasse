@@ -1,5 +1,7 @@
 package io.github.sever0x.opentelemetry.replay.properties;
 
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "replay")
@@ -7,8 +9,10 @@ public class ReplayProperties {
 
 	private long sessionKey;
 
+	@Min(1)
 	private int speed = 1;
 
+	@NotBlank
 	private String bucket;
 
 	private String sink = "kafka";
