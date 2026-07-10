@@ -1,12 +1,14 @@
 package io.github.sever0x.opentelemetry.replay.merge;
 
 import io.github.sever0x.opentelemetry.event.RawEvent;
+import jakarta.validation.constraints.NotNull;
 
 import java.io.Closeable;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.PriorityQueue;
 
 /**
@@ -24,7 +26,8 @@ public class KWayMerger implements Iterator<RawEvent>, Closeable {
 
 	private final List<MergeSource> sources;
 
-	public KWayMerger(List<MergeSource> sources) {
+	public KWayMerger(@NotNull List<MergeSource> sources) {
+		Objects.requireNonNull(sources, "sources must not be null");
 		this.sources = sources;
 		// Step A (one-off): seed the queue with the head of every non-empty stream.
 		for (MergeSource source : sources) {
