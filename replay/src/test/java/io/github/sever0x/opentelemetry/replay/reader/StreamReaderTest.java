@@ -1,8 +1,13 @@
 package io.github.sever0x.opentelemetry.replay.reader;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -79,6 +84,28 @@ class StreamReaderTest {
 	}
 
 	@Test
+	void doesNotBlameTheArchiveForItsOwnSessionStartFallback() throws IOException {
+		// OpenF1 returns laps grouped by driver, and every driver's out-lap has a null date_start. The
+		// fallback puts those at the session start, which is earlier than everything around them - if
+		// the sort guard compared them it would cry "not sorted" on every real replay. Only records
+		// carrying their own timestamp count, and here those are in order.
+		stub("laps.jsonl.gz",
+				"""
+				{"driver_number":1,"lap_number":1,"date_start":null}""",
+				"""
+				{"driver_number":1,"lap_number":2,"date_start":"2023-05-28T13:02:00Z"}""",
+				"""
+				{"driver_number":4,"lap_number":1,"date_start":null}""",
+				"""
+				{"driver_number":4,"lap_number":2,"date_start":"2023-05-28T13:04:00Z"}""");
+
+		List<ILoggingEvent> warnings = capturingWarnings(() ->
+				drain(reader(StreamType.LAPS, List.of("laps.jsonl.gz"))));
+
+		assertThat(warnings).isEmpty();
+	}
+
+	@Test
 	void rejectsAMissingTimelineAnchor() throws IOException {
 		stub("position.jsonl.gz",
 				"""
@@ -107,5 +134,20 @@ class StreamReaderTest {
 
 	private void stub(String file, String... lines) throws IOException {
 		when(jsonReader.readLines(file)).thenReturn(Stream.of(lines).<JsonNode>map(mapper::readTree));
+	}
+
+	/** Runs {@code action} with a probe on StreamReader's logger and returns the WARNs it emitted. */
+	private List<ILoggingEvent> capturingWarnings(Runnable action) {
+		Logger logger = (Logger) LoggerFactory.getLogger(StreamReader.class);
+		ListAppender<ILoggingEvent> appender = new ListAppender<>();
+		appender.start();
+		logger.addAppender(appender);
+		try {
+			action.run();
+		} finally {
+			logger.detachAppender(appender);
+			appender.stop();
+		}
+		return appender.list.stream().filter(e -> e.getLevel() == Level.WARN).toList();
 	}
 }

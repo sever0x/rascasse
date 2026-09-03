@@ -22,8 +22,14 @@ public class KafkaEventProducer implements EventSink {
 
 	private final KafkaTemplate<String, RawEvent> kafkaTemplate;
 
-	private final AtomicLong sent = new AtomicLong();
-	private final AtomicLong failed = new AtomicLong();
+	/**
+	 * Delivery tally of the broadcast running on <em>this</em> thread. The sink is a singleton shared by
+	 * every broadcast, so counters on the instance would make each replay report the totals of all the
+	 * ones before it - and, once two sessions run at once, each other's losses. {@code Orchestrator}
+	 * gives every broadcast its own thread and calls both {@link #send} and {@link #flush} on it, so the
+	 * tally rides along there and is dropped when the broadcast drains.
+	 */
+	private final ThreadLocal<Tally> tally = ThreadLocal.withInitial(Tally::new);
 
 	public KafkaEventProducer(KafkaTemplate<String, RawEvent> kafkaTemplate) {
 		this.kafkaTemplate = kafkaTemplate;
@@ -33,15 +39,19 @@ public class KafkaEventProducer implements EventSink {
 	public void send(RawEvent event) {
 		String topic = event.type() + ".raw";
 		String key = event.driverNumber() != null ? String.valueOf(event.driverNumber()) : String.valueOf(event.sessionKey());
-		sent.incrementAndGet();
+		Tally current = tally.get();
 		kafkaTemplate.send(topic, key, event).exceptionally(ex -> {
 			// A broker outage fails every in-flight record: log the first in full, then count the
 			// rest so one bad minute cannot bury the run's own output under a million stack traces.
-			if (failed.incrementAndGet() == 1) {
+			if (current.failed.incrementAndGet() == 1) {
 				LOG.error("Kafka send failed for topic {} key {}; further failures are counted, not logged", topic, key, ex);
 			}
 			return null;
 		});
+		// Counted after the call, not before: a synchronous failure (an unserializable payload, the
+		// buffer exhausted past max.block.ms, a closed producer) never reaches the broker, and the
+		// throw propagates - such a record must not leave the tally claiming it was handed over.
+		current.attempted.incrementAndGet();
 	}
 
 	/**
@@ -52,12 +62,27 @@ public class KafkaEventProducer implements EventSink {
 	@Override
 	public void flush() {
 		kafkaTemplate.flush();
-		long total = sent.get();
-		long lost = failed.get();
+		Tally current = tally.get();
+		tally.remove();
+
+		long total = current.attempted.get();
+		long lost = current.failed.get();
 		if (lost > 0) {
 			LOG.error("Broadcast finished: {} of {} record(s) were NOT delivered to Kafka", lost, total);
 		} else {
 			LOG.info("Broadcast finished: {} record(s) delivered to Kafka", total);
 		}
+	}
+
+	/**
+	 * One broadcast's delivery counters. {@code attempted} is only ever touched by the broadcast thread;
+	 * {@code failed} is written from the producer's callback thread, which {@code flush} joins with
+	 * before reading.
+	 */
+	private static final class Tally {
+
+		private final AtomicLong attempted = new AtomicLong();
+
+		private final AtomicLong failed = new AtomicLong();
 	}
 }

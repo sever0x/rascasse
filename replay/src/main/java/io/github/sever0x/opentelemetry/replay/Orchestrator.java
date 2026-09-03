@@ -31,6 +31,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /**
@@ -43,6 +44,9 @@ import java.util.stream.Stream;
 public class Orchestrator {
 
 	private final Logger LOG = LoggerFactory.getLogger(Orchestrator.class);
+
+	/** How long a stop request waits for a running broadcast to unwind and drain its sink. */
+	private static final Duration SHUTDOWN_GRACE = Duration.ofSeconds(10);
 
 	private final ConcurrentHashMap<String, Future<Void>> sessionLock = new ConcurrentHashMap<>();
 	private final ExecutorService executorService = Executors.newCachedThreadPool();
@@ -104,7 +108,29 @@ public class Orchestrator {
 			// The sink delivers asynchronously, so the broadcast is only really over once its buffer
 			// has drained. Runs on the failure path too: whatever did get sent still has to land, and
 			// the delivery tally is worth having when a replay dies halfway.
+			drainSink(sessionKey);
+		}
+	}
+
+	/**
+	 * Drains the sink at the end of the broadcast, on the failure path too.
+	 *
+	 * <p>Two things have to hold for that to work. The interrupt flag is cleared first: a stop request
+	 * interrupts this thread mid-sleep and {@link #replay} deliberately restores the flag, which would
+	 * make {@code KafkaProducer.flush()} throw {@code InterruptException} before draining a single
+	 * batch - exactly the moment draining matters most. And the flush must not throw out of a
+	 * {@code finally}, or it replaces whatever failure sent us here.
+	 */
+	private void drainSink(long sessionKey) {
+		boolean interrupted = Thread.interrupted();
+		try {
 			eventSink.flush();
+		} catch (Exception e) {
+			LOG.error("Failed to drain the sink for session {}", sessionKey, e);
+		} finally {
+			if (interrupted) {
+				Thread.currentThread().interrupt();
+			}
 		}
 	}
 
@@ -129,12 +155,24 @@ public class Orchestrator {
 
 	/**
 	 * Stops the broadcast when the context closes. The pool's threads are non-daemon - they are what
-	 * keeps this CommandLineRunner-driven service alive after {@link #run} returns - so without an
-	 * explicit shutdown a stop request would wait on a replay that has hours of timeline left.
+	 * keeps the service alive after {@link ReplayRunner} hands off - so without an explicit shutdown a
+	 * stop request would wait on a replay that has hours of timeline left.
+	 *
+	 * <p>{@code shutdownNow} only interrupts, it does not wait, and a replay spends most of its time in
+	 * work that does not answer an interrupt at once (reading a blob, handing a record to the sink). So
+	 * we give the tasks a moment to unwind and drain: Spring destroys the sink's {@code KafkaTemplate}
+	 * right after this returns, and a send still in flight then would fail with "Producer closed".
 	 */
 	@PreDestroy
 	void shutdown() {
 		executorService.shutdownNow();
+		try {
+			if (!executorService.awaitTermination(SHUTDOWN_GRACE.toSeconds(), TimeUnit.SECONDS)) {
+				LOG.warn("Replay did not stop within {}s of the shutdown request; closing anyway", SHUTDOWN_GRACE.toSeconds());
+			}
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	@Nullable

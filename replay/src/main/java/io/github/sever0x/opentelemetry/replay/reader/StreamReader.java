@@ -111,7 +111,14 @@ public class StreamReader implements MergeSource {
 	}
 
 	private RawEvent toEvent(JsonNode node) {
-		Instant eventTime = eventTime(node);
+		JsonNode value = node.get(type.timestampField());
+		if (value == null || value.isNull()) {
+			// e.g. laps.date_start is null for the out-lap; fall back to session start so the record
+			// still merges in a sane position instead of crashing the broadcast. Deliberately not
+			// checked for sortedness - see checkSorted.
+			return RawEvent.of(sessionKey, type, sessionStart, node);
+		}
+		Instant eventTime = OffsetDateTime.parse(value.asString()).toInstant();
 		checkSorted(eventTime);
 		return RawEvent.of(sessionKey, type, eventTime, node);
 	}
@@ -122,6 +129,12 @@ public class StreamReader implements MergeSource {
 	 * documented guarantee - and a record that goes backwards corrupts the merge output silently.
 	 * Report it once per stream with the offending pair, and total at close, rather than crashing a
 	 * running broadcast over a single row.
+	 *
+	 * <p>Only records that carry their own timestamp are compared. The session-start fallback is by
+	 * construction earlier than everything else in the stream, so counting it would make every stream
+	 * with a mid-file null trip the guard - {@code laps} comes back grouped by driver, and each driver's
+	 * out-lap has a null {@code date_start}, so the warning would fire on every replay and say nothing
+	 * about the archive.
 	 */
 	private void checkSorted(Instant eventTime) {
 		if (previousEventTime != null && eventTime.isBefore(previousEventTime)) {
@@ -132,16 +145,6 @@ public class StreamReader implements MergeSource {
 			}
 		}
 		previousEventTime = eventTime;
-	}
-
-	private Instant eventTime(JsonNode node) {
-		JsonNode value = node.get(type.timestampField());
-		if (value == null || value.isNull()) {
-			// e.g. laps.date_start is null for the out-lap; fall back to session start so the record
-			// still merges in a sane position instead of crashing the broadcast.
-			return sessionStart;
-		}
-		return OffsetDateTime.parse(value.asString()).toInstant();
 	}
 
 	private void closeCurrent() {

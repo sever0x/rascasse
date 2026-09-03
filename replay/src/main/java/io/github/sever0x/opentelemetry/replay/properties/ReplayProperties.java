@@ -10,7 +10,13 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties(prefix = "replay")
 public class ReplayProperties {
 
-	@Min(value = 1, message = "replay.session-key must name a session from the archive index")
+	/**
+	 * Session to broadcast on boot; only read when {@code autorun} is on. Deliberately not constrained
+	 * here: a service started with {@code replay.autorun=false} - a REST-triggered replayer, or a test
+	 * merely loading the context - has no session to name yet, and a startup-time constraint would make
+	 * it configure a dummy one. {@code ManifestReader.readForSession} rejects an unset key at the point
+	 * of use, where the caller that actually needs it is in scope.
+	 */
 	private long sessionKey;
 
 	@Min(1)
