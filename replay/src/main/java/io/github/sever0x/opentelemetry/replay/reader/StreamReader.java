@@ -3,6 +3,8 @@ package io.github.sever0x.opentelemetry.replay.reader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.replay.merge.MergeSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
@@ -10,6 +12,7 @@ import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Iterator;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 /**
@@ -31,6 +34,8 @@ import java.util.stream.Stream;
  */
 public class StreamReader implements MergeSource {
 
+	private static final Logger LOG = LoggerFactory.getLogger(StreamReader.class);
+
 	private final StreamType type;
 	private final JsonReader jsonReader;
 	private final Instant sessionStart;
@@ -43,10 +48,14 @@ public class StreamReader implements MergeSource {
 	/** Current "peeked" record, head of this tape; {@code null} once the stream is exhausted. */
 	private RawEvent head;
 
+	/** Event time of the previous head, kept only to verify the sort precondition. */
+	private Instant previousEventTime;
+	private long outOfOrderRecords;
+
 	public StreamReader(ResolvedStream stream, JsonReader jsonReader, Instant sessionStart, long sessionKey) {
 		this.type = stream.type();
 		this.jsonReader = jsonReader;
-		this.sessionStart = sessionStart;
+		this.sessionStart = Objects.requireNonNull(sessionStart, "sessionStart must not be null");
 		this.sessionKey = sessionKey;
 		this.remainingFiles = stream.files().iterator();
 		advance();
@@ -102,7 +111,27 @@ public class StreamReader implements MergeSource {
 	}
 
 	private RawEvent toEvent(JsonNode node) {
-		return RawEvent.of(sessionKey, type, eventTime(node), node);
+		Instant eventTime = eventTime(node);
+		checkSorted(eventTime);
+		return RawEvent.of(sessionKey, type, eventTime, node);
+	}
+
+	/**
+	 * Guards the k-way merge's precondition. That the archive is sorted by event time is an empirical
+	 * property of OpenF1 (verified per endpoint, plus chunks appended in window order), not a
+	 * documented guarantee - and a record that goes backwards corrupts the merge output silently.
+	 * Report it once per stream with the offending pair, and total at close, rather than crashing a
+	 * running broadcast over a single row.
+	 */
+	private void checkSorted(Instant eventTime) {
+		if (previousEventTime != null && eventTime.isBefore(previousEventTime)) {
+			outOfOrderRecords++;
+			if (outOfOrderRecords == 1) {
+				LOG.warn("Stream '{}' is not sorted by {}: {} follows {}; merge output will be out of order",
+						type.id(), type.timestampField(), eventTime, previousEventTime);
+			}
+		}
+		previousEventTime = eventTime;
 	}
 
 	private Instant eventTime(JsonNode node) {
@@ -125,6 +154,9 @@ public class StreamReader implements MergeSource {
 
 	@Override
 	public void close() {
+		if (outOfOrderRecords > 0) {
+			LOG.warn("Stream '{}': {} record(s) arrived out of order", type.id(), outOfOrderRecords);
+		}
 		closeCurrent();
 	}
 }

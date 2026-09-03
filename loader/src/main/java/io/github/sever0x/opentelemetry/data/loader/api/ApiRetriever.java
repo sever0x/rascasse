@@ -162,7 +162,10 @@ public class ApiRetriever {
 	 */
 	private <T> List<T> get(String url, ParameterizedTypeReference<List<T>> responseType) {
 		try {
-			return apiClient.get(url, responseType);
+			List<T> body = apiClient.get(url, responseType);
+			// A body-less 2xx would otherwise reach the ingest loop as null and NPE there, far from
+			// the call that produced it; read it as "no data", the same as the 404 below.
+			return body != null ? body : List.of();
 		} catch (HttpClientErrorException.NotFound e) {
 			return List.of();
 		}

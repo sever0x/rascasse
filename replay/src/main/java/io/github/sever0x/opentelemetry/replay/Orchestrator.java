@@ -14,9 +14,9 @@ import io.github.sever0x.opentelemetry.replay.reader.ResolvedStream;
 import io.github.sever0x.opentelemetry.replay.reader.StintTimeResolver;
 import io.github.sever0x.opentelemetry.replay.reader.StreamReader;
 import jakarta.annotation.Nullable;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
@@ -33,8 +33,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.Stream;
 
+/**
+ * Runs one broadcast: resolves the session's manifest, merges its streams by event time and feeds the
+ * {@link EventSink} at the configured tempo. Started by {@code ReplayRunner} on boot today, by the
+ * REST trigger of phase 3 later - which is why the entry point takes the session key as an argument
+ * rather than reading it back off the configuration.
+ */
 @Component
-public class Orchestrator implements CommandLineRunner {
+public class Orchestrator {
 
 	private final Logger LOG = LoggerFactory.getLogger(Orchestrator.class);
 
@@ -55,10 +61,12 @@ public class Orchestrator implements CommandLineRunner {
 		this.stintTimeResolver = stintTimeResolver;
 	}
 
-	@Override
-	public void run(String... args) {
+	/**
+	 * Starts the broadcast for {@code sessionKey} on a background thread and returns immediately. One
+	 * broadcast per session (ADR-0010): a second call while the first is still running is ignored.
+	 */
+	public void start(long sessionKey) {
 		Instant wallStart = Instant.now();
-		long sessionKey = replayProperties.getSessionKey();
 
 		sessionLock.compute(String.valueOf(sessionKey), (key, existingFuture) -> {
 			if (existingFuture != null && !existingFuture.isDone()) {
@@ -77,20 +85,27 @@ public class Orchestrator implements CommandLineRunner {
 	}
 
 	private void doReplay(long sessionKey, Instant wallStart) throws IOException {
-		ResolvedManifest manifest = manifestReader.readForSession(sessionKey);
-		Map<StreamType.Role, List<ResolvedStream>> streams = new HashMap<>();
+		try {
+			ResolvedManifest manifest = manifestReader.readForSession(sessionKey);
+			Map<StreamType.Role, List<ResolvedStream>> streams = new HashMap<>();
 
-		for (ResolvedStream stream : manifest.streams()) {
-			List<ResolvedStream> streamList = streams.getOrDefault(stream.type().role(), new ArrayList<>());
-			streamList.add(stream);
-			streams.put(stream.type().role(), streamList);
+			for (ResolvedStream stream : manifest.streams()) {
+				List<ResolvedStream> streamList = streams.getOrDefault(stream.type().role(), new ArrayList<>());
+				streamList.add(stream);
+				streams.put(stream.type().role(), streamList);
+			}
+
+			List<ResolvedStream> timeseries = streams.getOrDefault(StreamType.Role.TIMESERIES, List.of());
+			List<ResolvedStream> derivedTime = streams.getOrDefault(StreamType.Role.DERIVED_TIME, List.of());
+
+			emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest);
+			replay(buildSources(timeseries, derivedTime, manifest), wallStart);
+		} finally {
+			// The sink delivers asynchronously, so the broadcast is only really over once its buffer
+			// has drained. Runs on the failure path too: whatever did get sent still has to land, and
+			// the delivery tally is worth having when a replay dies halfway.
+			eventSink.flush();
 		}
-
-		List<ResolvedStream> timeseries = streams.getOrDefault(StreamType.Role.TIMESERIES, List.of());
-		List<ResolvedStream> derivedTime = streams.getOrDefault(StreamType.Role.DERIVED_TIME, List.of());
-
-		emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest);
-		replay(buildSources(timeseries, derivedTime, manifest), wallStart);
 	}
 
 	/**
@@ -110,6 +125,16 @@ public class Orchestrator implements CommandLineRunner {
 			sources.add(new InMemoryTape(events));
 		}
 		return sources;
+	}
+
+	/**
+	 * Stops the broadcast when the context closes. The pool's threads are non-daemon - they are what
+	 * keeps this CommandLineRunner-driven service alive after {@link #run} returns - so without an
+	 * explicit shutdown a stop request would wait on a replay that has hours of timeline left.
+	 */
+	@PreDestroy
+	void shutdown() {
+		executorService.shutdownNow();
 	}
 
 	@Nullable

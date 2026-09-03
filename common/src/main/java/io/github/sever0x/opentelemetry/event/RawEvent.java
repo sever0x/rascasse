@@ -14,8 +14,8 @@ import java.time.Instant;
  *       the routing key for DRIVER-keyed streams.</li>
  *   <li>{@code type} - the {@link StreamType#id()} string ("car_data", "position", ...), so the
  *       processor can branch on event kind without depending on the topic.</li>
- *   <li>{@code eventTime} - the record's moment on the timeline; {@code null} only for STATIC snapshots
- *       fired before the broadcast starts.</li>
+ *   <li>{@code eventTime} - the record's moment on the timeline. STATIC records carry no time of their
+ *       own, so the snapshot fired before the broadcast stamps them all with the session start.</li>
  *   <li>{@code payload} - the raw OpenF1 record, as-is.</li>
  * </ul>
  */
