@@ -2,6 +2,52 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Working rules
+
+### 1. Write short, factual answers
+
+Write all user-facing text in ASD-STE100 Simplified Technical English, with Orwell's six rules and
+the GOV.UK house style.
+
+- Short sentences, one idea in each. STE caps a procedure sentence at 20 words, a descriptive one
+  at 25.
+- Active voice. Say who does the thing. "`ManifestReader` resolves the path", not "the path is
+  resolved".
+- One word, one meaning. Several words are overloaded here — name which sense you mean:
+  - *stream* — an OpenF1 stream (`StreamType`), a `java.util.stream.Stream`, or the stream plane.
+  - *key* — `session_key`, a Kafka message key, or a blob key.
+  - *chunk* / *part* — a manifest `Chunk` entry, or the `part-NNN.jsonl.gz` file it points to.
+  - *session* — an F1 session, never an HTTP or Spring session.
+- Cut every word that can go. Short word over long.
+- No stock metaphor. No figure of speech seen in print.
+- Banned and worth obeying: leverage, robust, seamless, utilise, tackle, combat, key as an
+  adjective, deliver (except records to Kafka, where delivery is the Kafka term), drive (except
+  cars).
+- Keep the project's own nouns: manifest, index, bucket, meeting, session, stream, tape, chunk,
+  part, broadcast, sink, stint, lock, tally. Each has one meaning here, so each is a name, not
+  jargon.
+- No preamble, no summary of what you are about to do, no restating the request.
+
+This is a style rule, not a scope rule. It shortens the prose, not the work. A report you asked for
+stays complete.
+
+### 2. Check the current docs before analysis or implementation
+
+This stack is newer than any model's memory: Java 25, Spring Boot 4.0.6, Jackson 3
+(`tools.jackson.*`), Kafka 4.3. Package names, starter names and defaults moved between the last
+major versions, so recall is unreliable here.
+
+Before you assert how a Java, Spring, Kafka or Jackson API behaves, read the current documentation
+(WebSearch / WebFetch on the official site, or the source in the local Maven repository). Name the
+version you checked. If you cannot check it, say so instead of guessing.
+
+### 3. Spawn subagents when the task warrants one
+
+You may use the Agent tool without being asked, for work that fits it: broad searches across many
+files (`Explore`), a design pass on a large change (`Plan`), or an independent task that needs its
+own context. Prefer doing small, direct work yourself. Relay what the subagent found — the user
+does not see its report.
+
 ## What this is
 
 An F1 telemetry streaming platform built as a learning project: historical OpenF1 sessions are
@@ -54,7 +100,7 @@ record into `<stream>.raw` in Kafka.
 Downstream (designed, not built): `processor` (Kafka Streams + state store → `leaderboard.enriched`)
 and `serving` (REST snapshot + WebSocket deltas, Redis/Postgres read model).
 
-### The three contracts everything hangs off
+### The three core contracts
 
 1. **`StreamType`** (`common`) — the catalog of every OpenF1 stream: its id (= file/dir name and
    Kafka topic prefix), partition key (`driver_number` vs `session_key`), timestamp field, whether
@@ -119,10 +165,10 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   hundreds of MB.
 - Chunk files of one stream are concatenated into a single logical tape, relying on their
   monotonically increasing windows.
-- `EventSink` is the seam between the merge pipeline and the outside world; `replay.sink` selects
+- `EventSink` is the boundary between the merge pipeline and the outside world; `replay.sink` selects
   `kafka` or `console` via `@ConditionalOnProperty` (validated by a `@Pattern` on `ReplayProperties`
   because a typo would otherwise yield *no* sink bean and an unrelated startup failure).
-- Sends are async and at-least-once. `flush()` is what makes a broadcast's success claim real; the
+- Sends are async and at-least-once. `flush()` is what confirms a broadcast delivered anything; the
   delivery tally is a `ThreadLocal` because the sink is a singleton shared by concurrent broadcasts.
 - Topics `<stream>.raw` are auto-created from `StreamType` by `KafkaTopicsConfig` (driver-keyed: 20
   partitions, session-keyed: 1).
@@ -153,11 +199,6 @@ them (a cache with a TTL, an index, a benchmark). Behavior-neutral changes must 
 
 ## Docs
 
-`docs/` is **gitignored** (local only) but is the design record; read it before non-trivial work.
-Written in Russian (ADR/ARCHITECTURE/DESIGN) and Ukrainian (GUIDE-*).
-
-- `ADR-f1-telemetry-platform.md` — 14 numbered decisions with rationale (*why*).
-- `ARCHITECTURE-f1-telemetry-platform.md` — implementation spec, topics, contracts, phase plan (*how*).
-- `DESIGN-phase2-replay.md` — replay's merge/clock/routing design; code comments cite its sections.
-- `DESIGN-phase3-serving.md` — the next phase: `serving`, read model, `POST /replay/{sessionKey}`.
-- `GUIDE-*.md` — teaching walkthroughs of the built system.
+`docs/` is gitignored, so it is local only, but it holds the design record: ADRs (*why*), the
+architecture spec (*how*), a design document per phase, and guides. Code comments cite its sections.
+Read the relevant document before non-trivial work.
