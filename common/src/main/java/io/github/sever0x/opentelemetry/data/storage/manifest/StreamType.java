@@ -1,5 +1,9 @@
 package io.github.sever0x.opentelemetry.data.storage.manifest;
 
+import java.util.Arrays;
+import java.util.Map;
+import java.util.stream.Collectors;
+
 /**
  * Single source of truth describing every OpenF1 stream the loader ingests: how it is keyed,
  * where its event time lives, whether it is chunked, and how replay should treat it.
@@ -58,6 +62,9 @@ public enum StreamType {
 		STATIC
 	}
 
+	private static final Map<String, StreamType> BY_ID = Arrays.stream(values())
+			.collect(Collectors.toUnmodifiableMap(StreamType::id, type -> type));
+
 	private final String id;
 	private final PartKey partitionKey;
 	private final String timestampField;
@@ -77,6 +84,15 @@ public enum StreamType {
 		return id;
 	}
 
+	/**
+	 * Kafka topic carrying this stream. Producer and consumer both derive the name here, so the catalog
+	 * stays the single source of names: a topic spelled out in a {@code @KafkaListener} string would
+	 * drift from {@code KafkaTopicsConfig} without anything failing at build time.
+	 */
+	public String topic() {
+		return id + ".raw";
+	}
+
 	public PartKey partitionKey() {
 		return partitionKey;
 	}
@@ -92,5 +108,19 @@ public enum StreamType {
 
 	public Role role() {
 		return role;
+	}
+
+	/**
+	 * Looks a stream up by its {@link #id()} - the form it travels in inside {@code RawEvent.type()},
+	 * where the enum itself was not carried so the envelope stays plain JSON.
+	 *
+	 * @throws IllegalArgumentException if no stream carries that id
+	 */
+	public static StreamType byId(String id) {
+		StreamType type = BY_ID.get(id);
+		if (type == null) {
+			throw new IllegalArgumentException("Unknown stream id: " + id);
+		}
+		return type;
 	}
 }

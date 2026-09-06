@@ -27,7 +27,7 @@ public class KafkaTopicsConfig {
 	private NewTopic toTopic(StreamType type) {
 		int partitions = type.partitionKey() == StreamType.PartKey.DRIVER ? DRIVER_PARTITIONS : SESSION_PARTITIONS;
 		return TopicBuilder
-				.name(type.id() + ".raw")
+				.name(type.topic())
 				.partitions(partitions)
 				.replicas(REPLICATION_FACTOR)
 				.build();

@@ -1,5 +1,6 @@
 package io.github.sever0x.opentelemetry.replay.messaging;
 
+import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,7 +38,7 @@ public class KafkaEventProducer implements EventSink {
 
 	@Override
 	public void send(RawEvent event) {
-		String topic = event.type() + ".raw";
+		String topic = StreamType.byId(event.type()).topic();
 		String key = event.driverNumber() != null ? String.valueOf(event.driverNumber()) : String.valueOf(event.sessionKey());
 		Tally current = tally.get();
 		kafkaTemplate.send(topic, key, event).exceptionally(ex -> {

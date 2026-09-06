@@ -19,6 +19,7 @@
         <module>common</module>
         <module>loader</module>
         <module>replay</module>
+        <module>serving</module>
     </modules>
 
     <properties>

@@ -88,6 +88,16 @@ public class Orchestrator {
 		});
 	}
 
+	/**
+	 * Whether this session is on air right now. Reads the same lock {@link #start} writes, so the
+	 * answer is the broadcast's real state and not a second copy of it; serving turns it into the
+	 * {@code live} / {@code finished} status a viewer sees.
+	 */
+	public boolean isRunning(long sessionKey) {
+		Future<Void> broadcast = sessionLock.get(String.valueOf(sessionKey));
+		return broadcast != null && !broadcast.isDone();
+	}
+
 	private void doReplay(long sessionKey, Instant wallStart) throws IOException {
 		try {
 			ResolvedManifest manifest = manifestReader.readForSession(sessionKey);

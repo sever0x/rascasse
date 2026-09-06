@@ -6,14 +6,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * Starts the configured broadcast on boot - the config-driven trigger of phase 2, to be joined by a
- * REST trigger in phase 3. Gated by {@code replay.autorun} (default on) so that merely loading the
- * context does not start a replay: {@code @SpringBootTest} runs {@code CommandLineRunner}s like any
- * other boot, and a test would otherwise open the archive and produce into Kafka for real. Mirrors
- * the same gate on the loader's {@code LoaderRunner}.
+ * Starts the configured broadcast on boot - the config-driven trigger of phase 2, now the dev path
+ * next to {@code ReplayController}'s REST trigger. Gated by {@code replay.autorun}, off by default:
+ * {@code @SpringBootTest} runs {@code CommandLineRunner}s like any other boot, so an on-by-default
+ * gate would make a test open the archive and produce into Kafka for real.
  */
 @Component
-@ConditionalOnProperty(name = "replay.autorun", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "replay.autorun", havingValue = "true")
 public class ReplayRunner implements CommandLineRunner {
 
 	private final Orchestrator orchestrator;

@@ -41,5 +41,23 @@ services:
       kafka:
         condition: service_healthy
 
+  postgres:
+    image: postgres:17-alpine
+    container_name: postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: f1
+      POSTGRES_USER: f1
+      POSTGRES_PASSWORD: f1
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U f1 -d f1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
 volumes:
   kafka-data:
+  pg-data:
