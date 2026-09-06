@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -104,6 +105,38 @@ class OrchestratorTest {
 				.until(() -> sink.events.size() == deliveredWhenStopReturned);
 	}
 
+	/**
+	 * The same property when the sink cannot keep up. The deadline is then always in the past and the
+	 * loop never sleeps, so a merge that watched the flag only through {@code Thread.sleep} would run
+	 * on to the end of the timeline - hours of it - while the caller of {@code stop} sat out the grace
+	 * period and got TIMED_OUT. After that the session is refused for good: its phase stays RUNNING.
+	 */
+	@Test
+	void stopsABroadcastThatIsBehindTheWallClockAndNeverSleeps() throws IOException {
+		SlowSink slowSink = new SlowSink();
+		orchestrator = new Orchestrator(manifestReader, jsonReader, slowSink, replayProperties, new StintTimeResolver(jsonReader));
+		// One millisecond of timeline per record against five of sink: 4000 records are 20s of work at
+		// 1x, twice the grace period, so a stop that is not seen at once cannot answer in time.
+		when(jsonReader.readLines(anyString())).thenAnswer(invocation -> denseLines(4000));
+
+		orchestrator.start(SESSION);
+		await().atMost(Duration.ofSeconds(5)).until(() -> !slowSink.events.isEmpty());
+
+		Instant asked = Instant.now();
+		Orchestrator.StopResult result = orchestrator.stop(SESSION);
+		Duration waited = Duration.between(asked, Instant.now());
+
+		assertThat(result).isEqualTo(Orchestrator.StopResult.STOPPED);
+		assertThat(waited).isLessThan(Duration.ofSeconds(3));
+		assertThat(orchestrator.state(SESSION).phase()).isEqualTo(BroadcastPhase.CANCELLED);
+
+		int deliveredWhenStopReturned = slowSink.events.size();
+		assertThat(deliveredWhenStopReturned).isLessThan(4000);
+		await().during(Duration.ofMillis(300))
+				.atMost(Duration.ofSeconds(1))
+				.until(() -> slowSink.events.size() == deliveredWhenStopReturned);
+	}
+
 	@Test
 	void aStopAndAStartGiveOneWriterAndANewerRunId() {
 		orchestrator.start(SESSION);
@@ -147,6 +180,12 @@ class OrchestratorTest {
 		return TIMELINE.lines().map(mapper::readTree);
 	}
 
+	/** {@code count} records a millisecond apart, so at 1x the pace allows a millisecond per record. */
+	private Stream<JsonNode> denseLines(int count) {
+		return IntStream.range(0, count)
+				.mapToObj(i -> mapper.readTree("{\"driver_number\":1,\"position\":1,\"date\":\"" + SESSION_START.plusMillis(i) + "\"}"));
+	}
+
 	private static final class RecordingSink implements EventSink {
 
 		private final List<RawEvent> events = new CopyOnWriteArrayList<>();
@@ -161,6 +200,30 @@ class OrchestratorTest {
 		@Override
 		public void flush() {
 			flushes++;
+		}
+	}
+
+	/**
+	 * A sink slower than the tempo of its timeline. It burns the time on the CPU instead of sleeping:
+	 * a sink that slept would answer the interrupt itself and hide what is being tested.
+	 */
+	private static final class SlowSink implements EventSink {
+
+		private static final long SEND_NANOS = Duration.ofMillis(5).toNanos();
+
+		private final List<RawEvent> events = new CopyOnWriteArrayList<>();
+
+		@Override
+		public void send(RawEvent event) {
+			events.add(event);
+			long until = System.nanoTime() + SEND_NANOS;
+			while (System.nanoTime() < until) {
+				Thread.onSpinWait();
+			}
+		}
+
+		@Override
+		public void flush() {
 		}
 	}
 }

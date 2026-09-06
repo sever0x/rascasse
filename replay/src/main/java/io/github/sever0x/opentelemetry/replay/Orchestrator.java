@@ -38,9 +38,9 @@ import java.util.stream.Stream;
 
 /**
  * Runs one broadcast: resolves the session manifest, merges its streams by event time and feeds the
- * {@link EventSink} at the configured tempo. Started by {@code ReplayRunner} on boot today, by the
- * REST trigger of phase 3 later - which is why the entry point takes the session key as an argument
- * rather than reading it back off the configuration.
+ * {@link EventSink} at the configured tempo. The entry point takes the session key as an argument
+ * rather than reading it off the configuration, because the REST trigger names a different session
+ * on every call.
  *
  * <p>It also owns the broadcast lifecycle: one run per session, started, stopped and reported here
  * and nowhere else.
@@ -91,11 +91,12 @@ public class Orchestrator {
 
 	/**
 	 * Starts the broadcast for {@code sessionKey} on a background thread and returns immediately. One
-	 * broadcast per session (ADR-0010): a second call while the first is still running is refused.
+	 * broadcast per session: a second call while the first is still running is refused.
 	 *
 	 * <p>The identity of the run is its wall-clock start, taken here. It is stamped on every
-	 * {@link RawEvent} of the run so a reader can order two runs of one session against each other,
-	 * and it doubles as the pacing anchor - the same instant by construction.
+	 * {@link RawEvent} of the run so a reader can order two runs of one session against each other.
+	 * It is only an identity: {@link #replay} takes its own pacing anchor with the first record, so
+	 * the setup between the two calls is not charged against the timeline.
 	 */
 	public StartResult start(long sessionKey) {
 		AtomicReference<StartResult> result = new AtomicReference<>();
@@ -208,7 +209,7 @@ public class Orchestrator {
 			List<ResolvedStream> derivedTime = streams.getOrDefault(StreamType.Role.DERIVED_TIME, List.of());
 
 			emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest, runId);
-			replay(buildSources(timeseries, derivedTime, manifest, runId), runId);
+			replay(buildSources(timeseries, derivedTime, manifest, runId));
 		} finally {
 			// The sink delivers asynchronously, so the broadcast is only really over once its buffer
 			// has drained. Runs on the failure path too: whatever did get sent still has to land, and
@@ -308,15 +309,29 @@ public class Orchestrator {
 	/**
 	 * K-way merge the time-ordered sources (TIMESERIES + derived stints) into a single stream and emit
 	 * it, holding the original tempo (scaled by {@code replay.speed}).
+	 *
+	 * <p>The pacing anchor is taken here, with the first record, and not in {@link #start}: between the
+	 * two the thread reads the manifest and sends the static snapshot, and every millisecond of that
+	 * would otherwise be charged against the timeline. At {@code replay.speed=25} half a second of
+	 * setup is twelve seconds of race emitted back to back with no sleep at all.
+	 *
+	 * <p>The loop checks the interrupt flag itself. The sleep is not a reliable check: a sink slower
+	 * than the tempo leaves the deadline in the past on every record, no sleep happens, and a stop
+	 * request would then be seen only when the timeline runs out - hours later.
 	 */
-	private void replay(List<MergeSource> sources, Instant wallStart) {
+	private void replay(List<MergeSource> sources) {
 		int speed = replayProperties.getSpeed();
 		Instant eventStart = null;
+		Instant wallStart = null;
 		try (KWayMerger merger = new KWayMerger(sources)) {
 			while (merger.hasNext()) {
+				if (Thread.currentThread().isInterrupted()) {
+					throw new InterruptedException("stop requested");
+				}
 				var rawEvent = merger.next();
 				if (eventStart == null) {
 					eventStart = rawEvent.eventTime();
+					wallStart = Instant.now();
 				} else {
 					long elapsedWallNs = Duration.between(eventStart, rawEvent.eventTime()).toNanos() / speed;
 					Instant deadline = wallStart.plusNanos(elapsedWallNs);
@@ -340,7 +355,7 @@ public class Orchestrator {
 	 */
 	private static final class Broadcast {
 
-		/** Wall-clock start: the id of the run on every record, and the pacing anchor. */
+		/** Wall-clock start: the id of the run, stamped on every record of it. */
 		private final Instant runId;
 
 		/** Opened by {@link #finish} once the sink has drained - what a stop request waits on. */

@@ -29,6 +29,20 @@ public class SessionCatalog {
 				.toList();
 	}
 
+	/**
+	 * Whether a broadcast of this key could work at all. Asked before triggering one: an unknown key
+	 * is not a harmless no-op on replay's side, where the manifest read throws and leaves the session
+	 * in a phase that is never offered a start again.
+	 *
+	 * <p>Reads the index blob per call, like {@link #listSessions}, so callers ask only where a
+	 * broadcast is about to start - not on the poll of a session already on air.
+	 */
+	public boolean isReplayable(long sessionKey) {
+		return sessionIndexReader.findSession(servingProperties.getBucket(), sessionKey)
+				.filter(SessionIndex.Entry::complete)
+				.isPresent();
+	}
+
 	private static SessionSummary toSummary(SessionIndex.Entry entry) {
 		return new SessionSummary(entry.sessionKey(), entry.year(), entry.country(), entry.circuit(),
 				entry.sessionName(), entry.dateStart());

@@ -3,12 +3,9 @@ package io.github.sever0x.opentelemetry.serving.store;
 import java.util.List;
 
 /**
- * The read-model behind a seam. Phase 4 replaces Postgres in the hot path with Redis (ADR-0009);
- * hiding the storage here keeps that swap out of the listeners, the controller and the frontend -
- * the same trick {@code EventSink} plays in replay.
- *
- * <p>The boundary runs at the domain records: implementations never see {@code RawEvent} or a
- * {@code JsonNode}.
+ * The read-model behind an interface: the listeners write domain records into it, the controller
+ * reads a snapshot out. The boundary runs at those records, so an implementation never sees a
+ * {@code RawEvent} or a {@code JsonNode} and neither side depends on where the rows are kept.
  */
 public interface LeaderboardStore {
 
@@ -22,9 +19,14 @@ public interface LeaderboardStore {
 	List<LeaderboardRow> snapshot(long sessionKey);
 
 	/**
-	 * Clears the session's read-model before a new broadcast (DESIGN-phase3-serving §3.3). Without
-	 * it the monotonic upsert would reject every event of a second run as "from the past" and the
-	 * table would sit frozen on the finishing order.
+	 * Clears the session's read-model. Called on the restart path only.
+	 *
+	 * <p>This is not what makes a second broadcast visible - {@link #upsertPosition} already lets a
+	 * newer run overwrite an older one. It does the part no comparison can: drop a driver the new run
+	 * has no record for, and give the viewer a table that empties and fills again rather than a
+	 * finishing order that rewinds.
+	 *
+	 * <p>Atomic against a concurrent read, so nobody sees a half-cleared session.
 	 */
 	void resetSession(long sessionKey);
 }

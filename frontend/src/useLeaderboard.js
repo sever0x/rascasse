@@ -6,15 +6,18 @@ import {useEffect, useState} from 'react';
  * Polling is not a stand-in for WebSocket here: `position` carries 300 records per race, so at 25x
  * the table changes about once a second anyway. The interval matches the source.
  *
- * The AbortController matters more than it looks: switching sessions unmounts mid-request, and
- * without it a late answer for the old session would land in the new session's table.
+ * Two protections guard a session switch. The state reset below runs on every change of
+ * `sessionKey`, so the old session's rows are gone at once rather than sitting under the new
+ * label until the first poll answers. The AbortController guards the request in flight: without
+ * it, a late answer for the old session could still land after the reset, in the new session's
+ * table.
  */
 export function useLeaderboard(sessionKey) {
 	const [state, setState] = useState({status: null, rows: []});
 
 	useEffect(() => {
+		setState({status: null, rows: []});
 		if (!sessionKey) {
-			setState({status: null, rows: []});
 			return;
 		}
 		const controller = new AbortController();

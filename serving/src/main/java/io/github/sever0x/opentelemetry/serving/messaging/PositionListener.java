@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Turns the log of position changes into state: 300 events of a race collapse into 20 rows of the
- * current order (DESIGN-phase3-serving §4).
+ * current order.
  *
  * <p>The Kafka key is not read. {@code position} is DRIVER-keyed, so the envelope already carries
  * the driver number - which is the point of the envelope: neither topic nor key is a dependency.
@@ -29,8 +29,10 @@ public class PositionListener {
 	@KafkaListener(topics = "#{T(io.github.sever0x.opentelemetry.data.storage.manifest.StreamType).POSITION.topic()}")
 	public void onPosition(RawEvent event) {
 		Integer position = Payload.intField(event.payload(), "position");
-		if (event.driverNumber() == null || position == null) {
-			LOG.warn("Skipping position event without driver number or position: {}", event);
+		// The event time is checked with the other two because the store raises on a null one, and a
+		// raise here holds the partition: the container retries a failed record until it succeeds.
+		if (event.driverNumber() == null || position == null || event.eventTime() == null) {
+			LOG.warn("Skipping position event without driver number, position or event time: {}", event);
 			return;
 		}
 		store.upsertPosition(new DriverPosition(event.sessionKey(), event.driverNumber(), position, event.eventTime(), event.runId()));

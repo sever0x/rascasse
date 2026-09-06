@@ -3,6 +3,7 @@ package io.github.sever0x.opentelemetry.serving.store;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -10,29 +11,33 @@ import java.sql.Timestamp;
 import java.util.List;
 
 /**
- * Phase-3 read-model on Postgres (DESIGN-phase3-serving §6.2). Two tables, one writer each, joined
- * on read - 20 rows per session, so the join costs nothing and no index beyond the primary keys is
- * needed.
+ * The read-model on Postgres. Two tables, one writer each, joined on read - 20 rows per session, so
+ * the join costs nothing and no index beyond the primary keys is needed.
  */
 @Repository
 @ConditionalOnProperty(name = "serving.store", havingValue = "postgres", matchIfMissing = true)
 public class PostgresLeaderboardStore implements LeaderboardStore {
 
 	/**
-	 * Monotonic upsert (§3.3), ordered by the pair {@code (run_id, event_time)}. Idempotence alone is
-	 * not enough: after a rebalance or a restart the group resumes from the last committed offset, so
-	 * already-applied position events arrive again <em>from the past</em>. The trailing {@code WHERE}
-	 * makes replaying them a no-op, and the table can never walk backwards in time.
+	 * Monotonic upsert, ordered by the pair {@code (run_id, event_time)}. Idempotence alone is not
+	 * enough: after a rebalance or a restart the group resumes from the last committed offset, so
+	 * already-applied position events arrive again from the past. The trailing {@code WHERE} makes
+	 * replaying them a no-op, and the table can never walk backwards in time.
 	 *
-	 * <p>The run id is the first element of that order because a second broadcast of one session
-	 * replays the same timeline from the start, so by event time alone every one of its records is
-	 * also "from the past" and all of them would be dropped - a table frozen on a finishing order
-	 * while the broadcast is really going. On the pair, a later run wins whatever its event time.
+	 * <p>The run id comes first in that order because a second broadcast replays the same timeline
+	 * from the start: by event time alone every one of its records is also "from the past", and the
+	 * table would sit frozen on a finishing order while the broadcast really ran. On the pair, a
+	 * later run wins whatever its event time.
 	 *
-	 * <p>The rejection is silent by design - zero rows updated, not an error - which is why the
-	 * {@code coalesce} is not decoration. Records produced before the envelope carried a run id
-	 * arrive with {@code null}, and in Postgres {@code (null, t) <= (x, y)} is NULL, which
-	 * {@code WHERE} reads as false: one such row would reject every later update for good.
+	 * <p>The rejection is silent - zero rows updated, not an error - which is why the {@code coalesce}
+	 * is not decoration. A record produced before the envelope carried a run id arrives with
+	 * {@code null}, and in Postgres {@code (null, t) <= (x, y)} is NULL, which {@code WHERE} reads as
+	 * false: one such row would reject every later update for good.
+	 *
+	 * <p>{@code updated_at} is written and never read, and that is its job. Every other time here is
+	 * source time, so it is the only way to tell a table that stopped being written from a broadcast
+	 * that stopped sending - the question the silent rejection raises. {@code driver} needs none,
+	 * because a roster row is written once and never moves.
 	 */
 	private static final String UPSERT_POSITION = """
 			insert into leaderboard (session_key, driver_number, position, event_time, run_id)
@@ -118,9 +123,14 @@ public class PostgresLeaderboardStore implements LeaderboardStore {
 	 *
 	 * <p>Since the run epoch it is no longer what makes a second run visible - the pair comparison
 	 * does that on its own. It is left on the restart path for what the comparison cannot do: clear a
-	 * driver the new run has no record for, and give the viewer who pressed the button an empty table
-	 * that fills again rather than a finishing order that rewinds.
+	 * driver the new run has no record for, and give the viewer who pressed the button a table that
+	 * empties and fills again rather than a finishing order that rewinds.
+	 *
+	 * <p>One transaction, because the two deletes are one act. Between them a concurrent
+	 * {@code snapshot} would otherwise read the roster with every position gone - a table of names
+	 * against blank places, which is a state no broadcast ever produces.
 	 */
+	@Transactional
 	@Override
 	public void resetSession(long sessionKey) {
 		jdbcClient.sql("delete from leaderboard where session_key = :sessionKey")

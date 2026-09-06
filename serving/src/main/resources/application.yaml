@@ -20,6 +20,12 @@ spring:
       # A corrupt record must not wedge the listener in a re-read loop. The delegate's failure is
       # parked in a record header, the container rethrows it, and DefaultErrorHandler treats
       # DeserializationException as fatal: log, commit, move on. DLT hangs off that handler in phase 4.
+      #
+      # The opposite failure - a store that is down - must NOT be committed away, so the handler is a
+      # bean rather than the framework default: see KafkaErrorHandlerConfig. Nothing under
+      # spring.kafka.listener.* configures a back off; the one property-driven retry Boot offers is
+      # spring.kafka.retry.topic.*, which moves a failed record to a retry topic and gives up the
+      # per-driver ordering that the 20 partitions of position.raw exist for.
       value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
       properties:
         spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
@@ -39,8 +45,9 @@ serving:
     base-url: http://localhost:8081
     # The poll path. Short: it runs inside the thread serving a leaderboard GET.
     timeout: 2s
-    # The stop-and-start path behind the restart button. Replay holds a stop until the broadcast has
-    # unwound and drained, which it allows 10s for, so this has to outlast that.
+    # The stop behind the restart button, and only the stop. Replay holds it until the broadcast has
+    # unwound and drained, which it allows 10s for, so this has to outlast that. The start that
+    # follows answers at once, so it stays on the short client above.
     lifecycle-timeout: 15s
 
 blob-store:

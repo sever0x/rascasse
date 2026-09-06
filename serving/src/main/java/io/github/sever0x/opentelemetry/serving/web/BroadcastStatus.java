@@ -4,10 +4,9 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastPhase;
 
 /**
- * Why the leaderboard looks the way it does. An empty row list alone means four different things -
- * a session never played, replay down, broadcast over, no such session - and the viewer deserves to
- * be told which. The field is also the shape the WebSocket snapshot of phase 4 will carry
- * (ARCHITECTURE §5.6), so adding it now costs nothing and later would break the frontend.
+ * Why the leaderboard looks the way it does. An empty row list on its own means four different
+ * things - a session never played, replay down, the broadcast over, no such session - and this is
+ * what tells the viewer which.
  */
 public enum BroadcastStatus {
 
@@ -36,12 +35,15 @@ public enum BroadcastStatus {
 	}
 
 	/**
-	 * The phase reported by replay, said in the terms of a viewer. IDLE has no reading of its own:
-	 * the controller answers it by starting the broadcast, and the viewer is told STARTING.
+	 * The phase reported by replay, said in the terms of a viewer.
+	 *
+	 * <p>IDLE is refused rather than mapped. It is the one phase that makes the controller act, and
+	 * what the viewer is then told - STARTING or UNAVAILABLE - depends on whether the trigger reached
+	 * replay, which this method cannot know.
 	 */
 	static BroadcastStatus of(BroadcastPhase phase) {
 		return switch (phase) {
-			case IDLE -> BroadcastStatus.STARTING;
+			case IDLE -> throw new IllegalArgumentException("IDLE is answered by triggering the broadcast, not by a status");
 			case RUNNING -> BroadcastStatus.LIVE;
 			case FINISHED -> BroadcastStatus.FINISHED;
 			case CANCELLED -> BroadcastStatus.STOPPED;

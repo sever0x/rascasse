@@ -21,12 +21,14 @@ export default function RestartButton({sessionKey, onRestarted}) {
 		setError(null);
 		try {
 			const response = await fetch(`/api/sessions/${sessionKey}/restart`, {method: 'POST'});
-			const body = await response.json();
 			if (!response.ok) {
-				// 502 means replay could not confirm the stop, so nothing was cleared and the old
-				// run may still be on air. Say so rather than leaving the table looking restarted.
-				throw new Error('replay did not confirm the stop');
+				// 502 covers both halves: replay did not confirm the stop, so nothing was cleared and
+				// the old run may still be on air, or the start after it was refused, so the table is
+				// cleared and nothing will fill it. A proxy failure sends no envelope at all, which is
+				// why the body is never parsed here - the message has to hold without one.
+				throw new Error('replay did not confirm the restart');
 			}
+			const body = await response.json();
 			onRestarted(body);
 		} catch (cause) {
 			setError(cause.message);

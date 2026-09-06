@@ -4,5 +4,5 @@ import io.github.sever0x.opentelemetry.serving.store.LeaderboardRow;
 
 import java.util.List;
 
-/** Envelope, not a bare array (DESIGN-phase3-serving §6.1). */
+/** The leaderboard answer: the rows, and the status that says why they look the way they do. */
 public record LeaderboardResponse(BroadcastStatus status, List<LeaderboardRow> rows) {}
