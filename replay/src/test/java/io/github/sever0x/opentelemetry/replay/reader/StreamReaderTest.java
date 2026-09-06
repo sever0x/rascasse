@@ -27,6 +27,8 @@ class StreamReaderTest {
 	private static final Instant SESSION_START = Instant.parse("2023-05-28T13:00:00Z");
 	private static final long SESSION_KEY = 9094;
 
+	private static final Instant RUN_ID = Instant.parse("2026-09-06T09:00:00Z");
+
 	private final ObjectMapper mapper = new ObjectMapper();
 	private final JsonReader jsonReader = mock(JsonReader.class);
 
@@ -112,13 +114,13 @@ class StreamReaderTest {
 				{"driver_number":1,"date":"2023-05-28T13:05:00Z"}""");
 
 		assertThatThrownBy(() -> new StreamReader(
-				new ResolvedStream(StreamType.POSITION, List.of("position.jsonl.gz")), jsonReader, null, SESSION_KEY))
+				new ResolvedStream(StreamType.POSITION, List.of("position.jsonl.gz")), jsonReader, null, SESSION_KEY, RUN_ID))
 				.isInstanceOf(NullPointerException.class)
 				.hasMessageContaining("sessionStart");
 	}
 
 	private StreamReader reader(StreamType type, List<String> files) {
-		return new StreamReader(new ResolvedStream(type, files), jsonReader, SESSION_START, SESSION_KEY);
+		return new StreamReader(new ResolvedStream(type, files), jsonReader, SESSION_START, SESSION_KEY, RUN_ID);
 	}
 
 	private List<RawEvent> drain(StreamReader reader) {

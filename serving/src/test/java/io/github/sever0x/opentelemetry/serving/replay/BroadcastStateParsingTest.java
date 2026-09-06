@@ -1,0 +1,50 @@
+package io.github.sever0x.opentelemetry.serving.replay;
+
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.time.Instant;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * The body replay really sends, parsed the way serving really parses it. Worth a test of its own
+ * because the failure is invisible: a phase serving cannot read makes the call throw, the launcher
+ * reports the replay as unreachable, and the dashboard says "replay unavailable" while replay is up
+ * and broadcasting.
+ */
+class BroadcastStateParsingTest {
+
+	private final ObjectMapper mapper = JsonMapper.builder().findAndAddModules().build();
+
+	@Test
+	void readsThePhaseReplaySends() {
+		String body = """
+				{"phase":"running","runId":"2026-09-06T09:00:00Z","finishedAt":null,"running":true}""";
+
+		BroadcastState state = mapper.readValue(body, BroadcastState.class);
+
+		assertThat(state.phase()).isEqualTo(BroadcastPhase.RUNNING);
+		assertThat(state.runId()).isEqualTo(Instant.parse("2026-09-06T09:00:00Z"));
+	}
+
+	@Test
+	void readsASessionNobodyHasBroadcast() {
+		String body = """
+				{"phase":"idle","runId":null,"finishedAt":null,"running":false}""";
+
+		assertThat(mapper.readValue(body, BroadcastState.class).phase()).isEqualTo(BroadcastPhase.IDLE);
+	}
+
+	/** A phase this build does not know must not read as idle, which would start a broadcast. */
+	@Test
+	void refusesAPhaseItDoesNotKnow() {
+		String body = """
+				{"phase":"rewinding","runId":null,"finishedAt":null,"running":false}""";
+
+		assertThatThrownBy(() -> mapper.readValue(body, BroadcastState.class))
+				.hasMessageContaining("rewinding");
+	}
+}

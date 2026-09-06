@@ -30,6 +30,8 @@ public class KWayMergerTest {
 
 	static final long SESSION_KEY = 1;
 
+	static final Instant RUN_ID = Instant.parse("2026-09-06T09:00:00Z");
+
 	@Test
 	void shouldReturnFalseWhenSourcesEmpty() {
 		KWayMerger merger = new KWayMerger(new ArrayList<>());
@@ -54,9 +56,9 @@ public class KWayMergerTest {
 			Instant time1 = Instant.parse("2026-01-01T10:15:29.15Z"); // 1st
 			Instant time2 = Instant.parse("2026-01-01T10:15:30.00Z"); // 2nd
 
-			RawEvent event0 = RawEvent.of(SESSION_KEY, StreamType.TEAM_RADIO, time0, jsonNode);
-			RawEvent event1 = RawEvent.of(SESSION_KEY, StreamType.CAR_DATA, time1, jsonNode);
-			RawEvent event2 = RawEvent.of(SESSION_KEY, StreamType.LAPS, time2, jsonNode);
+			RawEvent event0 = RawEvent.of(SESSION_KEY, RUN_ID, StreamType.TEAM_RADIO, time0, jsonNode);
+			RawEvent event1 = RawEvent.of(SESSION_KEY, RUN_ID, StreamType.CAR_DATA, time1, jsonNode);
+			RawEvent event2 = RawEvent.of(SESSION_KEY, RUN_ID, StreamType.LAPS, time2, jsonNode);
 
 			lenient().when(sources.get(0).next()).thenReturn(event0);
 			when(sources.get(0).hasNext()).thenReturn(true);

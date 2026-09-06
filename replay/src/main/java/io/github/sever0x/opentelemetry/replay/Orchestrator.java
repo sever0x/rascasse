@@ -28,17 +28,22 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 /**
- * Runs one broadcast: resolves the session's manifest, merges its streams by event time and feeds the
- * {@link EventSink} at the configured tempo. Started by {@code ReplayRunner} on boot today, by the
- * REST trigger of phase 3 later - which is why the entry point takes the session key as an argument
- * rather than reading it back off the configuration.
+ * Runs one broadcast: resolves the session manifest, merges its streams by event time and feeds the
+ * {@link EventSink} at the configured tempo. The entry point takes the session key as an argument
+ * rather than reading it off the configuration, because the REST trigger names a different session
+ * on every call.
+ *
+ * <p>It also owns the broadcast lifecycle: one run per session, started, stopped and reported here
+ * and nowhere else.
  */
 @Component
 public class Orchestrator {
@@ -48,7 +53,7 @@ public class Orchestrator {
 	/** How long a stop request waits for a running broadcast to unwind and drain its sink. */
 	private static final Duration SHUTDOWN_GRACE = Duration.ofSeconds(10);
 
-	private final ConcurrentHashMap<String, Future<Void>> sessionLock = new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, Broadcast> sessionLock = new ConcurrentHashMap<>();
 	private final ExecutorService executorService = Executors.newCachedThreadPool();
 
 	private final ManifestReader manifestReader;
@@ -65,30 +70,131 @@ public class Orchestrator {
 		this.stintTimeResolver = stintTimeResolver;
 	}
 
-	/**
-	 * Starts the broadcast for {@code sessionKey} on a background thread and returns immediately. One
-	 * broadcast per session (ADR-0010): a second call while the first is still running is ignored.
-	 */
-	public void start(long sessionKey) {
-		Instant wallStart = Instant.now();
-
-		sessionLock.compute(String.valueOf(sessionKey), (key, existingFuture) -> {
-			if (existingFuture != null && !existingFuture.isDone()) {
-				LOG.debug("Session {} is already being replayed, skipping start", key);
-				return existingFuture;
-			}
-			return executorService.submit(() -> {
-				try {
-					doReplay(sessionKey, wallStart);
-				} catch (Exception e) {
-					LOG.error("Replay failed for session {}", key, e);
-				}
-				return null;
-			});
-		});
+	/** What {@link #start} did, so the REST layer can answer 202 or 409 instead of always 202. */
+	public enum StartResult {
+		STARTED,
+		ALREADY_RUNNING
 	}
 
-	private void doReplay(long sessionKey, Instant wallStart) throws IOException {
+	/** What {@link #stop} did. */
+	public enum StopResult {
+
+		/** The broadcast is over: its thread has unwound and drained the sink. */
+		STOPPED,
+
+		/** Nothing was on air for this session. */
+		NOT_RUNNING,
+
+		/** The broadcast did not unwind within the grace period; it may still be producing. */
+		TIMED_OUT
+	}
+
+	/**
+	 * Starts the broadcast for {@code sessionKey} on a background thread and returns immediately. One
+	 * broadcast per session: a second call while the first is still running is refused.
+	 *
+	 * <p>The identity of the run is its wall-clock start, taken here. It is stamped on every
+	 * {@link RawEvent} of the run so a reader can order two runs of one session against each other.
+	 * It is only an identity: {@link #replay} takes its own pacing anchor with the first record, so
+	 * the setup between the two calls is not charged against the timeline.
+	 */
+	public StartResult start(long sessionKey) {
+		AtomicReference<StartResult> result = new AtomicReference<>();
+
+		sessionLock.compute(String.valueOf(sessionKey), (key, existing) -> {
+			if (existing != null && existing.phase == BroadcastPhase.RUNNING) {
+				LOG.debug("Session {} is already being replayed, skipping start", key);
+				result.set(StartResult.ALREADY_RUNNING);
+				return existing;
+			}
+			Broadcast broadcast = new Broadcast(Instant.now());
+			// Assigned before compute returns, so the map can never hand another thread a Broadcast
+			// whose task is still null.
+			broadcast.task = executorService.submit(() -> run(sessionKey, broadcast));
+			result.set(StartResult.STARTED);
+			return broadcast;
+		});
+
+		return result.get();
+	}
+
+	/**
+	 * Stops the broadcast and waits for it to be really over.
+	 *
+	 * <p>The wait is the whole point. {@code cancel} only marks the task and delivers an interrupt;
+	 * {@code Future.isDone} turns true at that mark, well before the thread has unwound, and
+	 * {@code Future.get} on a cancelled task throws at once instead of waiting. Returning early would
+	 * let the next {@link #start} run a second broadcast on top of a first one that is still
+	 * producing - further along the timeline, and no longer reachable through the map to be cancelled
+	 * a second time. So the broadcast counts itself out on its own thread, after draining the sink,
+	 * and this waits for that.
+	 */
+	public StopResult stop(long sessionKey) {
+		Broadcast broadcast = sessionLock.get(String.valueOf(sessionKey));
+		if (broadcast == null || broadcast.phase != BroadcastPhase.RUNNING) {
+			return StopResult.NOT_RUNNING;
+		}
+		broadcast.task.cancel(true);
+		try {
+			if (broadcast.finished.await(SHUTDOWN_GRACE.toSeconds(), TimeUnit.SECONDS)) {
+				return StopResult.STOPPED;
+			}
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return StopResult.TIMED_OUT;
+		}
+		// Cancelled before the pool ever ran it: no thread will reach its finally to count it out, so
+		// close it here. Safe only after the grace period, by which time the flag has long settled.
+		if (broadcast.task.isCancelled() && !broadcast.started) {
+			broadcast.finish(BroadcastPhase.CANCELLED);
+			return StopResult.STOPPED;
+		}
+		LOG.warn("Session {} did not stop within {}s; it may still be producing", sessionKey, SHUTDOWN_GRACE.toSeconds());
+		return StopResult.TIMED_OUT;
+	}
+
+	/**
+	 * What the broadcast of this session is doing. Reads the same map {@link #start} writes, so the
+	 * answer is the real state and not a second copy of it; serving turns it into the status a viewer
+	 * sees and into the decision of whether opening the session should start it.
+	 */
+	public BroadcastState state(long sessionKey) {
+		Broadcast broadcast = sessionLock.get(String.valueOf(sessionKey));
+		return broadcast == null ? BroadcastState.idle() : broadcast.snapshot();
+	}
+
+	/** Whether this session is on air right now. */
+	public boolean isRunning(long sessionKey) {
+		return state(sessionKey).running();
+	}
+
+	/**
+	 * The body of one broadcast, and the only place the phase is cleared.
+	 *
+	 * <p>A cancelled broadcast returns normally rather than throwing: {@link #replay} catches the
+	 * interrupt and restores the flag, so the flag - not an exception - is what says how this ended.
+	 */
+	private void run(long sessionKey, Broadcast broadcast) {
+		broadcast.started = true;
+		BroadcastPhase outcome = BroadcastPhase.FAILED;
+		try {
+			doReplay(sessionKey, broadcast.runId);
+			outcome = Thread.currentThread().isInterrupted() ? BroadcastPhase.CANCELLED : BroadcastPhase.FINISHED;
+		} catch (Exception e) {
+			if (Thread.currentThread().isInterrupted()) {
+				outcome = BroadcastPhase.CANCELLED;
+				LOG.info("Replay of session {} was stopped", sessionKey);
+			} else {
+				LOG.error("Replay failed for session {}", sessionKey, e);
+			}
+		} finally {
+			// After the finally of doReplay, so the sink is drained by the time anyone is told the
+			// broadcast is over.
+			broadcast.finish(outcome);
+		}
+	}
+
+	private void doReplay(long sessionKey, Instant runId) throws IOException {
 		try {
 			ResolvedManifest manifest = manifestReader.readForSession(sessionKey);
 			Map<StreamType.Role, List<ResolvedStream>> streams = new HashMap<>();
@@ -102,8 +208,8 @@ public class Orchestrator {
 			List<ResolvedStream> timeseries = streams.getOrDefault(StreamType.Role.TIMESERIES, List.of());
 			List<ResolvedStream> derivedTime = streams.getOrDefault(StreamType.Role.DERIVED_TIME, List.of());
 
-			emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest);
-			replay(buildSources(timeseries, derivedTime, manifest), wallStart);
+			emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest, runId);
+			replay(buildSources(timeseries, derivedTime, manifest, runId));
 		} finally {
 			// The sink delivers asynchronously, so the broadcast is only really over once its buffer
 			// has drained. Runs on the failure path too: whatever did get sent still has to land, and
@@ -140,28 +246,28 @@ public class Orchestrator {
 	 * joining with {@code laps} ({@link StintTimeResolver}). Both roles share one merge so a tire change
 	 * surfaces on the timeline interleaved with position/car_data.
 	 */
-	private List<MergeSource> buildSources(List<ResolvedStream> timeseries, List<ResolvedStream> derivedTime, ResolvedManifest manifest) {
+	private List<MergeSource> buildSources(List<ResolvedStream> timeseries, List<ResolvedStream> derivedTime, ResolvedManifest manifest, Instant runId) {
 		List<MergeSource> sources = new ArrayList<>();
 		for (ResolvedStream stream : timeseries) {
-			sources.add(new StreamReader(stream, jsonReader, manifest.sessionStart(), manifest.sessionKey()));
+			sources.add(new StreamReader(stream, jsonReader, manifest.sessionStart(), manifest.sessionKey(), runId));
 		}
 		ResolvedStream laps = findStream(timeseries, StreamType.LAPS);
 		for (ResolvedStream stream : derivedTime) {
-			List<RawEvent> events = stintTimeResolver.resolve(stream, laps, manifest.sessionStart(), manifest.sessionKey());
+			List<RawEvent> events = stintTimeResolver.resolve(stream, laps, manifest.sessionStart(), manifest.sessionKey(), runId);
 			sources.add(new InMemoryTape(events));
 		}
 		return sources;
 	}
 
 	/**
-	 * Stops the broadcast when the context closes. The pool's threads are non-daemon - they are what
+	 * Stops the broadcast when the context closes. The pool threads are non-daemon - they are what
 	 * keeps the service alive after {@link ReplayRunner} hands off - so without an explicit shutdown a
 	 * stop request would wait on a replay that has hours of timeline left.
 	 *
 	 * <p>{@code shutdownNow} only interrupts, it does not wait, and a replay spends most of its time in
 	 * work that does not answer an interrupt at once (reading a blob, handing a record to the sink). So
-	 * we give the tasks a moment to unwind and drain: Spring destroys the sink's {@code KafkaTemplate}
-	 * right after this returns, and a send still in flight then would fail with "Producer closed".
+	 * we give the tasks a moment to unwind and drain: Spring destroys the {@code KafkaTemplate} of the
+	 * sink right after this returns, and a send still in flight then would fail with "Producer closed".
 	 */
 	@PreDestroy
 	void shutdown() {
@@ -187,12 +293,14 @@ public class Orchestrator {
 
 	/**
 	 * Fire STATIC streams (drivers, results, ...) once before the broadcast - they carry no event time.
+	 * Two runs of one session send the same records stamped with the same session start, so the run id
+	 * is the only thing that tells their snapshots apart.
 	 */
-	private void emitStaticSnapshot(List<ResolvedStream> staticStreams, ResolvedManifest manifest) throws IOException {
+	private void emitStaticSnapshot(List<ResolvedStream> staticStreams, ResolvedManifest manifest, Instant runId) throws IOException {
 		for (ResolvedStream stream : staticStreams) {
 			for (String file : stream.files()) {
 				try (Stream<JsonNode> lines = jsonReader.readLines(file)) {
-					lines.forEach(node -> eventSink.send(RawEvent.of(manifest.sessionKey(), stream.type(), manifest.sessionStart(), node)));
+					lines.forEach(node -> eventSink.send(RawEvent.of(manifest.sessionKey(), runId, stream.type(), manifest.sessionStart(), node)));
 				}
 			}
 		}
@@ -201,15 +309,29 @@ public class Orchestrator {
 	/**
 	 * K-way merge the time-ordered sources (TIMESERIES + derived stints) into a single stream and emit
 	 * it, holding the original tempo (scaled by {@code replay.speed}).
+	 *
+	 * <p>The pacing anchor is taken here, with the first record, and not in {@link #start}: between the
+	 * two the thread reads the manifest and sends the static snapshot, and every millisecond of that
+	 * would otherwise be charged against the timeline. At {@code replay.speed=25} half a second of
+	 * setup is twelve seconds of race emitted back to back with no sleep at all.
+	 *
+	 * <p>The loop checks the interrupt flag itself. The sleep is not a reliable check: a sink slower
+	 * than the tempo leaves the deadline in the past on every record, no sleep happens, and a stop
+	 * request would then be seen only when the timeline runs out - hours later.
 	 */
-	private void replay(List<MergeSource> sources, Instant wallStart) {
+	private void replay(List<MergeSource> sources) {
 		int speed = replayProperties.getSpeed();
 		Instant eventStart = null;
+		Instant wallStart = null;
 		try (KWayMerger merger = new KWayMerger(sources)) {
 			while (merger.hasNext()) {
+				if (Thread.currentThread().isInterrupted()) {
+					throw new InterruptedException("stop requested");
+				}
 				var rawEvent = merger.next();
 				if (eventStart == null) {
 					eventStart = rawEvent.eventTime();
+					wallStart = Instant.now();
 				} else {
 					long elapsedWallNs = Duration.between(eventStart, rawEvent.eventTime()).toNanos() / speed;
 					Instant deadline = wallStart.plusNanos(elapsedWallNs);
@@ -226,4 +348,43 @@ public class Orchestrator {
 		}
 	}
 
+	/**
+	 * One broadcast of one session. The phase is set when the run is submitted and cleared only by the
+	 * thread of the run, so "on air" answers the real state of that thread rather than the bookkeeping
+	 * of its task.
+	 */
+	private static final class Broadcast {
+
+		/** Wall-clock start: the id of the run, stamped on every record of it. */
+		private final Instant runId;
+
+		/** Opened by {@link #finish} once the sink has drained - what a stop request waits on. */
+		private final CountDownLatch finished = new CountDownLatch(1);
+
+		private volatile Future<?> task;
+		private volatile boolean started;
+		private volatile BroadcastPhase phase = BroadcastPhase.RUNNING;
+		private volatile Instant finishedAt;
+
+		private Broadcast(Instant runId) {
+			this.runId = runId;
+		}
+
+		/**
+		 * Records how the broadcast ended, once. The guard makes a second call a no-op, which is what
+		 * lets {@code stop} close out a task the pool never started without racing the pool.
+		 */
+		private synchronized void finish(BroadcastPhase outcome) {
+			if (phase != BroadcastPhase.RUNNING) {
+				return;
+			}
+			finishedAt = Instant.now();
+			phase = outcome;
+			finished.countDown();
+		}
+
+		private BroadcastState snapshot() {
+			return new BroadcastState(phase, runId, finishedAt);
+		}
+	}
 }

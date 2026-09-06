@@ -1,5 +1,6 @@
 package io.github.sever0x.opentelemetry.replay.messaging;
 
+import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,9 +11,9 @@ import org.springframework.stereotype.Component;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Produces the broadcast into Kafka: topic {@code <type>.raw}, key per the stream's partition key
- * (DESIGN-phase2-replay §4). Sends are asynchronous and at-least-once ({@code acks=all}); delivery
- * outcomes are tallied and reported by {@link #flush()} at the end of the broadcast.
+ * Produces the broadcast into Kafka: topic {@code <type>.raw}, key per the stream's partition key.
+ * Sends are asynchronous and at-least-once ({@code acks=all}); delivery outcomes are tallied and
+ * reported by {@link #flush()} at the end of the broadcast.
  */
 @ConditionalOnProperty(name = "replay.sink", havingValue = "kafka", matchIfMissing = true)
 @Component
@@ -37,7 +38,7 @@ public class KafkaEventProducer implements EventSink {
 
 	@Override
 	public void send(RawEvent event) {
-		String topic = event.type() + ".raw";
+		String topic = StreamType.byId(event.type()).topic();
 		String key = event.driverNumber() != null ? String.valueOf(event.driverNumber()) : String.valueOf(event.sessionKey());
 		Tally current = tally.get();
 		kafkaTemplate.send(topic, key, event).exceptionally(ex -> {

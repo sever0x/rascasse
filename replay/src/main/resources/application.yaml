@@ -1,3 +1,6 @@
+server:
+  port: 8081
+
 spring:
   application:
     name: opentelemetry-replay
@@ -16,6 +19,9 @@ replay:
   session-key: 9094
   speed: 25
   bucket: f1-telemetry-raw
+  # The normal path is now the REST trigger from serving; booting straight into a broadcast stays
+  # available as a dev mode (`--replay.autorun=true`) for running the stream plane on its own.
+  autorun: false
 
 logging:
   file:

@@ -22,15 +22,8 @@ import java.util.stream.Stream;
  * non-overlapping, monotonically increasing time windows, so reading them in order keeps the stream
  * sorted.
  *
- * <p>Contract (GUIDE-replay-merge-explained §5):
- * <ul>
- *   <li>{@link #peek()} / {@link #peekTime()} - look at the current head without moving;</li>
- *   <li>{@link #next()} - return the current head and advance to the following record;</li>
- *   <li>{@link #hasNext()} - whether a head is available.</li>
- * </ul>
- *
- * <p>Only meant for {@link StreamType.Role#TIMESERIES} streams: it dereferences
- * {@link StreamType#timestampField()}, which is {@code null} for STATIC/DERIVED_TIME.
+ * <p>Only for {@link StreamType.Role#TIMESERIES} streams: it dereferences
+ * {@link StreamType#timestampField()}, which is {@code null} for STATIC and DERIVED_TIME.
  */
 public class StreamReader implements MergeSource {
 
@@ -40,6 +33,7 @@ public class StreamReader implements MergeSource {
 	private final JsonReader jsonReader;
 	private final Instant sessionStart;
 	private final long sessionKey;
+	private final Instant runId;
 	private final Iterator<String> remainingFiles;
 
 	private Stream<JsonNode> currentStream;
@@ -52,11 +46,12 @@ public class StreamReader implements MergeSource {
 	private Instant previousEventTime;
 	private long outOfOrderRecords;
 
-	public StreamReader(ResolvedStream stream, JsonReader jsonReader, Instant sessionStart, long sessionKey) {
+	public StreamReader(ResolvedStream stream, JsonReader jsonReader, Instant sessionStart, long sessionKey, Instant runId) {
 		this.type = stream.type();
 		this.jsonReader = jsonReader;
 		this.sessionStart = Objects.requireNonNull(sessionStart, "sessionStart must not be null");
 		this.sessionKey = sessionKey;
+		this.runId = Objects.requireNonNull(runId, "runId must not be null");
 		this.remainingFiles = stream.files().iterator();
 		advance();
 	}
@@ -116,11 +111,11 @@ public class StreamReader implements MergeSource {
 			// e.g. laps.date_start is null for the out-lap; fall back to session start so the record
 			// still merges in a sane position instead of crashing the broadcast. Deliberately not
 			// checked for sortedness - see checkSorted.
-			return RawEvent.of(sessionKey, type, sessionStart, node);
+			return RawEvent.of(sessionKey, runId, type, sessionStart, node);
 		}
 		Instant eventTime = OffsetDateTime.parse(value.asString()).toInstant();
 		checkSorted(eventTime);
-		return RawEvent.of(sessionKey, type, eventTime, node);
+		return RawEvent.of(sessionKey, runId, type, eventTime, node);
 	}
 
 	/**

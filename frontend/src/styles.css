@@ -1,0 +1,70 @@
+body {
+	margin: 0;
+	padding: 2rem;
+	background: #12121a;
+	color: #f2f2f2;
+	font-family: system-ui, sans-serif;
+}
+
+h1 {
+	font-size: 1.4rem;
+}
+
+.status {
+	color: #9aa0a6;
+	font-size: 0.9rem;
+}
+
+.leaderboard {
+	border-collapse: collapse;
+	margin-top: 1rem;
+	min-width: 32rem;
+}
+
+.leaderboard th,
+.leaderboard td {
+	border-bottom: 1px solid #2a2a35;
+	padding: 0.4rem 0.8rem;
+	text-align: left;
+}
+
+.leaderboard .position {
+	font-variant-numeric: tabular-nums;
+	width: 3rem;
+}
+
+.colour {
+	display: inline-block;
+	width: 0.6rem;
+	height: 0.9rem;
+	margin-right: 0.5rem;
+	vertical-align: -0.1rem;
+	border-radius: 2px;
+}
+
+.controls {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+
+.controls button {
+	padding: 0.35rem 0.9rem;
+	border: 1px solid #2a2a35;
+	border-radius: 4px;
+	background: #1c1c26;
+	color: #f2f2f2;
+	font: inherit;
+	cursor: pointer;
+}
+
+.controls button:disabled {
+	cursor: default;
+	opacity: 0.5;
+}
+
+.restart-error {
+	margin-left: 0.6rem;
+	color: #e2707a;
+	font-size: 0.85rem;
+}

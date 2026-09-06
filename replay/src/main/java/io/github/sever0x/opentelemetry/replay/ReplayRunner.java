@@ -1,20 +1,23 @@
 package io.github.sever0x.opentelemetry.replay;
 
 import io.github.sever0x.opentelemetry.replay.properties.ReplayProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * Starts the configured broadcast on boot - the config-driven trigger of phase 2, to be joined by a
- * REST trigger in phase 3. Gated by {@code replay.autorun} (default on) so that merely loading the
- * context does not start a replay: {@code @SpringBootTest} runs {@code CommandLineRunner}s like any
- * other boot, and a test would otherwise open the archive and produce into Kafka for real. Mirrors
- * the same gate on the loader's {@code LoaderRunner}.
+ * Starts the configured broadcast on boot - the way to run the stream plane on its own, next to
+ * {@code ReplayController}'s REST trigger. Gated by {@code replay.autorun}, off by default:
+ * {@code @SpringBootTest} runs {@code CommandLineRunner}s like any other boot, so an on-by-default
+ * gate would make a test open the archive and produce into Kafka for real.
  */
 @Component
-@ConditionalOnProperty(name = "replay.autorun", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "replay.autorun", havingValue = "true")
 public class ReplayRunner implements CommandLineRunner {
+
+	private static final Logger LOG = LoggerFactory.getLogger(ReplayRunner.class);
 
 	private final Orchestrator orchestrator;
 
@@ -27,6 +30,7 @@ public class ReplayRunner implements CommandLineRunner {
 
 	@Override
 	public void run(String... args) {
-		orchestrator.start(replayProperties.getSessionKey());
+		long sessionKey = replayProperties.getSessionKey();
+		LOG.info("Autorun of session {}: {}", sessionKey, orchestrator.start(sessionKey));
 	}
 }

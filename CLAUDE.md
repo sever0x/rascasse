@@ -55,8 +55,9 @@ downloaded once into a local archive, then *replayed* as if live through Kafka i
 processor and a browser dashboard. Everything is driven from the archive — there is no live data
 source.
 
-Maven multi-module, Java 25, Spring Boot 4.0.6. Modules today: `common`, `loader`, `replay`.
-`processor`, `serving` and `frontend` are designed but not yet created.
+Maven multi-module, Java 25, Spring Boot 4.0.6. Modules today: `common`, `loader`, `replay`,
+`serving`, plus `frontend` (Vite + React, not a Maven module). `processor` is designed but not yet
+created.
 
 ## Build & run
 
@@ -67,16 +68,20 @@ Maven multi-module, Java 25, Spring Boot 4.0.6. Modules today: `common`, `loader
 ./mvnw -pl replay test -Dtest=KWayMergerTest
 ./mvnw -pl replay test -Dtest=KWayMergerTest#methodName
 
-docker compose up -d                       # Kafka (localhost:9092) + kafka-ui (localhost:9090)
+docker compose up -d                       # Kafka (:9092) + kafka-ui (:9090) + Postgres (:5432)
 
 ./mvnw -pl loader spring-boot:run          # batch ingest: OpenF1 -> ./blob-store
-./mvnw -pl replay spring-boot:run          # broadcast the configured session into Kafka
+./mvnw -pl replay spring-boot:run          # replay on :8081, waits for POST /replay/{sessionKey}
+./mvnw -pl serving spring-boot:run         # read-model + REST on :8080
+cd frontend && npm install && npm run dev  # dashboard on :5173, /api proxied to :8080
 ```
 
-Both services are `CommandLineRunner`-driven batch jobs, not servers: they start work on boot,
-gated by `loader.autorun` / `replay.autorun` (default `true`). Every `@SpringBootTest` **must** set
-the relevant `autorun=false`, or merely loading the context hits the network / produces into Kafka
-for real.
+`loader` is a `CommandLineRunner`-driven batch job, gated by `loader.autorun` (default `true`):
+every `@SpringBootTest` **must** set `loader.autorun=false`, or merely loading the context hits the
+network. `replay` has the same gate but `replay.autorun` is **off** by default since phase 3 - the
+broadcast is triggered over REST by a viewer opening a cold session; set it to `true` to broadcast
+the configured session on boot instead. `serving` is a plain server and starts no work on its own,
+but its Kafka listeners do: tests set `spring.kafka.listener.auto-startup=false`.
 
 Working directory matters: `blob-store.local.root-directory` and `logging.file.name` are relative,
 and the archive lives at the repo root's `./blob-store`. Launch from the repo root, or override
@@ -97,8 +102,15 @@ light streams → results → heavy streams (`car_data`, `location`) → `_manif
 k-way-merges them by event time, paces the merged stream against the wall clock, and produces each
 record into `<stream>.raw` in Kafka.
 
-Downstream (designed, not built): `processor` (Kafka Streams + state store → `leaderboard.enriched`)
-and `serving` (REST snapshot + WebSocket deltas, Redis/Postgres read model).
+**Read — `serving`.** Consumes `position.raw` and `drivers.raw` with two plain `@KafkaListener`s
+(group `serving`), keeps the read-model in Postgres behind `LeaderboardStore`, and serves
+`/api/sessions[/{key}/leaderboard]`. Opening a cold session resets its read-model and triggers the
+broadcast over `POST /replay/{key}`. The dashboard polls once a second - `position` carries 300
+records per race, so that matches the source.
+
+Downstream (designed, not built): `processor` (Kafka Streams + state store → `leaderboard.enriched`),
+after which serving's two listeners collapse into one, the read join disappears, polling becomes
+WebSocket deltas and Redis replaces Postgres in the hot path.
 
 ### The three core contracts
 
@@ -183,11 +195,27 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   `TelemetrySerializer` and `SessionIndexReader` from the dependency alone — no component scan of
   `common`'s packages, and every bean is `@ConditionalOnMissingBean`.
 - Records for data/DTOs, constructor injection, tabs for indentation.
-- Javadoc here explains **why** — non-obvious ordering, failure handling, thread-safety, and the
-  OpenF1 quirks that forced a design. Match that register when adding code; don't restate the
-  signature in prose.
+- Javadoc explains **why** — see the Javadoc section below.
 - Errors that would corrupt the archive (a half-written blob, a truncated stream) are rethrown, not
   logged, so the session fails and resumes cleanly instead of being checkpointed as complete.
+
+## Javadoc
+
+Write for the next person who opens the file.
+
+- Start with the responsibility of the class or the method. One or two sentences. Then add only
+  what the signature does not say: ordering, failure handling, thread safety, and the OpenF1 quirk
+  that forced the design.
+- Do not restate the signature in prose. A field or a getter with an obvious name needs no Javadoc.
+- No poems. History, rejected options and phase plans belong in `docs/`, not in the source.
+- **Cite no internal document.** `docs/` is gitignored, so ADR numbers, `DESIGN-*` and
+  `ARCHITECTURE` names and `§` references point at nothing for a reader of the repository. State
+  the rule itself: write "one broadcast per session", not "one broadcast per session (ADR-0010)".
+- Describe what the code does today. Promise nothing the class cannot do: no future phase, no
+  planned replacement, no guarantee the method does not hold. Name the limit — "at-least-once", not
+  "delivered once".
+- A seam is described by its present job ("the read-model behind an interface"), not by the plan
+  for it.
 
 ## Commit messages
 
@@ -200,5 +228,5 @@ them (a cache with a TTL, an index, a benchmark). Behavior-neutral changes must 
 ## Docs
 
 `docs/` is gitignored, so it is local only, but it holds the design record: ADRs (*why*), the
-architecture spec (*how*), a design document per phase, and guides. Code comments cite its sections.
-Read the relevant document before non-trivial work.
+architecture spec (*how*), a design document per phase, and guides.
+Read the relevant document before non-trivial work. Do not cite it from the code.
