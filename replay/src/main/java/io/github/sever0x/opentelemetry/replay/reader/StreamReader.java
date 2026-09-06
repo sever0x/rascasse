@@ -22,15 +22,8 @@ import java.util.stream.Stream;
  * non-overlapping, monotonically increasing time windows, so reading them in order keeps the stream
  * sorted.
  *
- * <p>Contract (GUIDE-replay-merge-explained §5):
- * <ul>
- *   <li>{@link #peek()} / {@link #peekTime()} - look at the current head without moving;</li>
- *   <li>{@link #next()} - return the current head and advance to the following record;</li>
- *   <li>{@link #hasNext()} - whether a head is available.</li>
- * </ul>
- *
- * <p>Only meant for {@link StreamType.Role#TIMESERIES} streams: it dereferences
- * {@link StreamType#timestampField()}, which is {@code null} for STATIC/DERIVED_TIME.
+ * <p>Only for {@link StreamType.Role#TIMESERIES} streams: it dereferences
+ * {@link StreamType#timestampField()}, which is {@code null} for STATIC and DERIVED_TIME.
  */
 public class StreamReader implements MergeSource {
 

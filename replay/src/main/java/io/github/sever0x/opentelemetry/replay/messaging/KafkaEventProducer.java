@@ -11,9 +11,9 @@ import org.springframework.stereotype.Component;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Produces the broadcast into Kafka: topic {@code <type>.raw}, key per the stream's partition key
- * (DESIGN-phase2-replay §4). Sends are asynchronous and at-least-once ({@code acks=all}); delivery
- * outcomes are tallied and reported by {@link #flush()} at the end of the broadcast.
+ * Produces the broadcast into Kafka: topic {@code <type>.raw}, key per the stream's partition key.
+ * Sends are asynchronous and at-least-once ({@code acks=all}); delivery outcomes are tallied and
+ * reported by {@link #flush()} at the end of the broadcast.
  */
 @ConditionalOnProperty(name = "replay.sink", havingValue = "kafka", matchIfMissing = true)
 @Component

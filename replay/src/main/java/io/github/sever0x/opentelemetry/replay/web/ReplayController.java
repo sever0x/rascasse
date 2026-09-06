@@ -10,10 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * The REST trigger of phase 3 (ADR-0011), alongside the config-driven start of {@code ReplayRunner}.
- * {@code Orchestrator.start} was written to take the session key as an argument for exactly this.
- */
+/** The REST face of the broadcast lifecycle: start one, stop one, ask what a session is doing. */
 @RestController
 public class ReplayController {
 
@@ -27,10 +24,10 @@ public class ReplayController {
 	 * Starts the broadcast and returns at once - a race is two hours of timeline, so the request
 	 * cannot wait for it.
 	 *
-	 * <p>Repeating the call while the session is on air changes nothing (ADR-0010), so a double click
-	 * or a second tab needs no guard on the side of the caller. It now says so: {@code 409} rather
-	 * than a second {@code 202} that would read as a second broadcast. A caller that only wants the
-	 * session on air can treat both as success; one that wants a fresh run has to stop it first.
+	 * <p>Repeating the call while the session is on air changes nothing, so a double click or a
+	 * second tab needs no guard on the caller's side. The answer says which happened: {@code 409}
+	 * rather than a second {@code 202} that would read as a second broadcast. A caller that only
+	 * wants the session playing can treat both as success; one that wants a fresh run stops it first.
 	 */
 	@PostMapping("/replay/{sessionKey}")
 	public ResponseEntity<BroadcastState> start(@PathVariable long sessionKey) {

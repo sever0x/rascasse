@@ -31,10 +31,10 @@ public class ReplayProperties {
 	private String sink = "kafka";
 
 	/**
-	 * Whether the configured session starts broadcasting on boot. Off by default since phase 3: the
-	 * broadcast is triggered over REST by a viewer opening a cold session, and booting into one would
-	 * make every start - a test loading the context included - open the archive and produce into Kafka
-	 * for real. Turn it on to run the stream plane without serving.
+	 * Whether the configured session starts broadcasting on boot. Off by default, because the normal
+	 * trigger is the REST call and booting into a broadcast would make every start - a test loading
+	 * the context included - open the archive and produce into Kafka for real. Turn it on to run the
+	 * stream plane on its own.
 	 */
 	private boolean autorun = false;
 

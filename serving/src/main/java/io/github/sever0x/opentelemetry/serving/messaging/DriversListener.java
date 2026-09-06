@@ -15,7 +15,7 @@ import tools.jackson.databind.JsonNode;
  *
  * <p>Not the mirror image of {@code PositionListener}. {@code drivers} is declared SESSION-keyed in
  * the catalog, so the envelope's {@code driverNumber} is {@code null} and the Kafka key is the
- * session; the number has to come out of the payload, or the row has no primary key (§4).
+ * session; the number has to come out of the payload, or the row has no primary key.
  *
  * <p>This is also why the group reads from {@code earliest}: the roster goes out once, before the
  * timeline starts, and a consumer joining with {@code latest} would never see it.

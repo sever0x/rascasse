@@ -3,12 +3,11 @@ package io.github.sever0x.opentelemetry.replay;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 /**
- * What a session's broadcast is doing. Replaces the boolean {@code running}, which could not tell a
- * session that was never on air from one whose broadcast ended, and said nothing about how it ended.
+ * What a session's broadcast is doing.
  *
- * <p>Serving reads this over REST to decide whether opening a session should start it (ADR-0011),
- * so the distinction between {@link #IDLE} and the three terminal phases is load-bearing, not
- * cosmetic: only IDLE means "nobody has broadcast this yet".
+ * <p>{@link #IDLE} against the three terminal phases is the distinction that carries weight: only
+ * IDLE means nobody has broadcast this session, and a reader decides on that whether opening one
+ * should start it. A boolean could not draw it, nor say how a broadcast ended.
  */
 public enum BroadcastPhase {
 

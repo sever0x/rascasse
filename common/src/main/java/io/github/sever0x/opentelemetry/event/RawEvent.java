@@ -21,19 +21,18 @@ import java.time.Instant;
  *   <li>{@code payload} - the raw OpenF1 record, as-is.</li>
  * </ul>
  *
- * <p><b>Why the run needs an id.</b> One session can be broadcast more than once, and the second run
- * replays the same timeline from the start. A reader that keeps state per driver - serving's
- * leaderboard - compares event times to reject stale deliveries, and by that rule every record of a
- * new run is "from the past". The pair {@code (runId, eventTime)} restores the order: a later run
- * wins on the first element whatever its event time, so the two runs cannot interleave.
+ * <p><b>Why the run needs an id.</b> One session can be broadcast more than once, and a second run
+ * replays the same timeline from the start. A reader that rejects stale deliveries by event time
+ * would call every record of that run "from the past". On the pair {@code (runId, eventTime)} a
+ * later run wins on the first element whatever its event time, so two runs cannot interleave.
  *
- * <p>It is the broadcast's wall-clock start, not a UUID, because the comparison needs "older/newer"
- * to be defined. That does inherit the weakness of wall clocks: an NTP step backwards during a
- * broadcast would make the next run look older than the one before it.
+ * <p>It is the broadcast's wall-clock start rather than a UUID, because the comparison needs
+ * older and newer to be defined. It inherits what wall clocks are weak at: a step backwards during
+ * a broadcast makes the next run look older than the one before it.
  *
- * <p>{@code null} for records produced before this field existed. Readers must treat that as the
- * oldest possible run rather than as an unknown - {@code null} propagating into a comparison is how
- * a read-model wedges silently.
+ * <p>{@code null} on a record produced before this field existed. A reader must take that as the
+ * oldest possible run and not as an unknown - a {@code null} reaching a comparison is how a
+ * read-model wedges silently.
  */
 public record RawEvent(
 		long sessionKey,

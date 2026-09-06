@@ -18,7 +18,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * Derives event time for the only DERIVED_TIME stream, {@code stints} (DESIGN-phase2-replay §7).
+ * Derives event time for the only DERIVED_TIME stream, {@code stints}.
  *
  * <p>A stint record carries no timestamp - only the lap it started on ({@code lap_start}). Its moment is
  * reconstructed by joining with {@code laps}:
