@@ -37,6 +37,11 @@ class PostgresLeaderboardStoreTest {
 
 	private static final Instant T0 = Instant.parse("2023-05-28T12:00:00Z");
 
+	/** Two broadcasts of the same session, an hour apart on the wall clock. */
+	private static final Instant RUN_1 = Instant.parse("2026-09-06T09:00:00Z");
+
+	private static final Instant RUN_2 = Instant.parse("2026-09-06T10:00:00Z");
+
 	@Autowired
 	LeaderboardStore store;
 
@@ -44,8 +49,8 @@ class PostgresLeaderboardStoreTest {
 	void appliesTheSameEventTwiceWithoutDamage() {
 		reset();
 		store.upsertIdentity(identity(1, "VER"));
-		store.upsertPosition(new DriverPosition(SESSION, 1, 1, T0));
-		store.upsertPosition(new DriverPosition(SESSION, 1, 1, T0));
+		store.upsertPosition(new DriverPosition(SESSION, 1, 1, T0, RUN_1));
+		store.upsertPosition(new DriverPosition(SESSION, 1, 1, T0, RUN_1));
 
 		assertThat(store.snapshot(SESSION))
 				.singleElement()
@@ -57,8 +62,8 @@ class PostgresLeaderboardStoreTest {
 	void doesNotLetAnOlderEventOverwriteANewerOne() {
 		reset();
 		store.upsertIdentity(identity(1, "VER"));
-		store.upsertPosition(new DriverPosition(SESSION, 1, 3, T0.plusSeconds(60)));
-		store.upsertPosition(new DriverPosition(SESSION, 1, 9, T0));
+		store.upsertPosition(new DriverPosition(SESSION, 1, 3, T0.plusSeconds(60), RUN_1));
+		store.upsertPosition(new DriverPosition(SESSION, 1, 9, T0, RUN_1));
 
 		assertThat(store.snapshot(SESSION))
 				.singleElement()
@@ -71,7 +76,7 @@ class PostgresLeaderboardStoreTest {
 		reset();
 		store.upsertIdentity(identity(1, "VER"));
 		store.upsertIdentity(identity(44, "HAM"));
-		store.upsertPosition(new DriverPosition(SESSION, 44, 1, T0));
+		store.upsertPosition(new DriverPosition(SESSION, 44, 1, T0, RUN_1));
 
 		List<LeaderboardRow> rows = store.snapshot(SESSION);
 
@@ -86,9 +91,9 @@ class PostgresLeaderboardStoreTest {
 		reset();
 		long other = 9095;
 		store.upsertIdentity(identity(1, "VER"));
-		store.upsertPosition(new DriverPosition(SESSION, 1, 1, T0));
+		store.upsertPosition(new DriverPosition(SESSION, 1, 1, T0, RUN_1));
 		store.upsertIdentity(new DriverIdentity(other, 1, "VER", "Max VERSTAPPEN", "Red Bull Racing", "3671C6"));
-		store.upsertPosition(new DriverPosition(other, 1, 1, T0));
+		store.upsertPosition(new DriverPosition(other, 1, 1, T0, RUN_1));
 
 		store.resetSession(SESSION);
 
@@ -105,16 +110,69 @@ class PostgresLeaderboardStoreTest {
 	void letsASecondRunOfTheSameSessionStartOver() {
 		reset();
 		store.upsertIdentity(identity(1, "VER"));
-		store.upsertPosition(new DriverPosition(SESSION, 1, 1, T0.plusSeconds(7200)));
+		store.upsertPosition(new DriverPosition(SESSION, 1, 1, T0.plusSeconds(7200), RUN_1));
 
 		store.resetSession(SESSION);
 		store.upsertIdentity(identity(1, "VER"));
-		store.upsertPosition(new DriverPosition(SESSION, 1, 12, T0));
+		store.upsertPosition(new DriverPosition(SESSION, 1, 12, T0, RUN_2));
 
 		assertThat(store.snapshot(SESSION))
 				.singleElement()
 				.extracting(LeaderboardRow::position)
 				.isEqualTo(12);
+	}
+
+	/**
+	 * The point of the run epoch: without a reset in between. Every record of the second run is
+	 * older by event time than the finishing order the first one left, so on event time alone the
+	 * upsert would drop all of them and the table would sit frozen while the broadcast really ran.
+	 */
+	@Test
+	void letsANewerRunOverwriteAFinishingOrderWithoutAReset() {
+		reset();
+		store.upsertIdentity(identity(1, "VER"));
+		store.upsertPosition(new DriverPosition(SESSION, 1, 1, T0.plusSeconds(7200), RUN_1));
+
+		store.upsertPosition(new DriverPosition(SESSION, 1, 12, T0, RUN_2));
+
+		assertThat(store.snapshot(SESSION))
+				.singleElement()
+				.extracting(LeaderboardRow::position)
+				.isEqualTo(12);
+	}
+
+	/** The other direction: a straggler of the previous run must not reach into the current one. */
+	@Test
+	void doesNotLetAnOlderRunOverwriteANewerOne() {
+		reset();
+		store.upsertIdentity(identity(1, "VER"));
+		store.upsertPosition(new DriverPosition(SESSION, 1, 5, T0, RUN_2));
+
+		store.upsertPosition(new DriverPosition(SESSION, 1, 18, T0.plusSeconds(7200), RUN_1));
+
+		assertThat(store.snapshot(SESSION))
+				.singleElement()
+				.extracting(LeaderboardRow::position)
+				.isEqualTo(5);
+	}
+
+	/**
+	 * Records produced before the envelope carried a run id are still in the topics, and the group
+	 * reads from earliest. They must count as the oldest possible run - not as an unknown that makes
+	 * the comparison NULL, which WHERE reads as false and which would wedge the row for good.
+	 */
+	@Test
+	void treatsARecordWithoutARunIdAsTheOldestRun() {
+		reset();
+		store.upsertIdentity(identity(1, "VER"));
+		store.upsertPosition(new DriverPosition(SESSION, 1, 20, T0.plusSeconds(7200), null));
+
+		store.upsertPosition(new DriverPosition(SESSION, 1, 4, T0, RUN_1));
+
+		assertThat(store.snapshot(SESSION))
+				.singleElement()
+				.extracting(LeaderboardRow::position)
+				.isEqualTo(4);
 	}
 
 	private void reset() {

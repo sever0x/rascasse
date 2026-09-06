@@ -1,6 +1,8 @@
 package io.github.sever0x.opentelemetry.replay;
 
 import io.github.sever0x.opentelemetry.replay.properties.ReplayProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -15,6 +17,8 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "replay.autorun", havingValue = "true")
 public class ReplayRunner implements CommandLineRunner {
 
+	private static final Logger LOG = LoggerFactory.getLogger(ReplayRunner.class);
+
 	private final Orchestrator orchestrator;
 
 	private final ReplayProperties replayProperties;
@@ -26,6 +30,7 @@ public class ReplayRunner implements CommandLineRunner {
 
 	@Override
 	public void run(String... args) {
-		orchestrator.start(replayProperties.getSessionKey());
+		long sessionKey = replayProperties.getSessionKey();
+		LOG.info("Autorun of session {}: {}", sessionKey, orchestrator.start(sessionKey));
 	}
 }

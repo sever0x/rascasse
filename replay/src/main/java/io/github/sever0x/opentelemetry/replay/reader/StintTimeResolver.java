@@ -41,7 +41,7 @@ public class StintTimeResolver {
 	 * missing/absent {@code laps} stream) fall back to {@code sessionStart} so they still merge sanely
 	 * instead of crashing the broadcast.
 	 */
-	public List<RawEvent> resolve(ResolvedStream stints, @Nullable ResolvedStream laps, Instant sessionStart, long sessionKey) {
+	public List<RawEvent> resolve(ResolvedStream stints, @Nullable ResolvedStream laps, Instant sessionStart, long sessionKey, Instant runId) {
 		Map<String, Map<Integer, Instant>> lapStarts = loadLapStarts(laps);
 
 		List<RawEvent> events = new ArrayList<>();
@@ -50,7 +50,7 @@ public class StintTimeResolver {
 				lines.forEach(node -> {
 					String driver = text(node, StreamType.STINTS.partitionKey().field());
 					Instant time = deriveTime(lapStarts, driver, intValue(node, "lap_start"), sessionStart);
-					events.add(RawEvent.of(sessionKey, StreamType.STINTS, time, node));
+					events.add(RawEvent.of(sessionKey, runId, StreamType.STINTS, time, node));
 				});
 			} catch (IOException e) {
 				throw new UncheckedIOException(e);

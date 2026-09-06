@@ -55,6 +55,14 @@ public class ServingProperties {
 		 */
 		private Duration timeout = Duration.ofSeconds(2);
 
+		/**
+		 * Connect and read timeout for the lifecycle calls - stop, and the start that follows it.
+		 * Long on purpose, and the mirror image of the one above: replay holds a stop request until
+		 * the broadcast has unwound and drained, which it allows ten seconds for, so a short timeout
+		 * would report failure on a stop that worked. These calls answer a button, not a poll.
+		 */
+		private Duration lifecycleTimeout = Duration.ofSeconds(15);
+
 		/** Shortest gap between two triggers of the same session (DESIGN-phase3 §3.5). */
 		private Duration triggerWindow = Duration.ofSeconds(10);
 
@@ -72,6 +80,14 @@ public class ServingProperties {
 
 		public void setTimeout(Duration timeout) {
 			this.timeout = timeout;
+		}
+
+		public Duration getLifecycleTimeout() {
+			return lifecycleTimeout;
+		}
+
+		public void setLifecycleTimeout(Duration lifecycleTimeout) {
+			this.lifecycleTimeout = lifecycleTimeout;
 		}
 
 		public Duration getTriggerWindow() {

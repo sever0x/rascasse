@@ -37,7 +37,11 @@ serving:
   bucket: f1-telemetry-raw
   replay:
     base-url: http://localhost:8081
+    # The poll path. Short: it runs inside the thread serving a leaderboard GET.
     timeout: 2s
+    # The stop-and-start path behind the restart button. Replay holds a stop until the broadcast has
+    # unwound and drained, which it allows 10s for, so this has to outlast that.
+    lifecycle-timeout: 15s
 
 blob-store:
   local:

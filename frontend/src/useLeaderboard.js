@@ -46,5 +46,7 @@ export function useLeaderboard(sessionKey) {
 		};
 	}, [sessionKey]);
 
-	return state;
+	// `apply` lets a call that already answered with an envelope - the restart - put it straight in,
+	// rather than leaving the old order on screen until the next poll comes round.
+	return {...state, apply: setState};
 }

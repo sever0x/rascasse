@@ -33,6 +33,6 @@ public class PositionListener {
 			LOG.warn("Skipping position event without driver number or position: {}", event);
 			return;
 		}
-		store.upsertPosition(new DriverPosition(event.sessionKey(), event.driverNumber(), position, event.eventTime()));
+		store.upsertPosition(new DriverPosition(event.sessionKey(), event.driverNumber(), position, event.eventTime(), event.runId()));
 	}
 }

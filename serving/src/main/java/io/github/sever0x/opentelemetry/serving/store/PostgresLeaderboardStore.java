@@ -19,22 +19,31 @@ import java.util.List;
 public class PostgresLeaderboardStore implements LeaderboardStore {
 
 	/**
-	 * Monotonic upsert (§3.3). Idempotence alone is not enough: after a rebalance or a restart the
-	 * group resumes from the last committed offset, so already-applied position events arrive again
-	 * <em>from the past</em>. The trailing {@code WHERE} makes replaying them a no-op, and the table
-	 * can never walk backwards in time.
+	 * Monotonic upsert (§3.3), ordered by the pair {@code (run_id, event_time)}. Idempotence alone is
+	 * not enough: after a rebalance or a restart the group resumes from the last committed offset, so
+	 * already-applied position events arrive again <em>from the past</em>. The trailing {@code WHERE}
+	 * makes replaying them a no-op, and the table can never walk backwards in time.
 	 *
-	 * <p>The rejection is silent by design - zero rows updated, not an error - which is why
-	 * {@link #resetSession(long)} exists: a fresh run of the same session is also "from the past".
+	 * <p>The run id is the first element of that order because a second broadcast of one session
+	 * replays the same timeline from the start, so by event time alone every one of its records is
+	 * also "from the past" and all of them would be dropped - a table frozen on a finishing order
+	 * while the broadcast is really going. On the pair, a later run wins whatever its event time.
+	 *
+	 * <p>The rejection is silent by design - zero rows updated, not an error - which is why the
+	 * {@code coalesce} is not decoration. Records produced before the envelope carried a run id
+	 * arrive with {@code null}, and in Postgres {@code (null, t) <= (x, y)} is NULL, which
+	 * {@code WHERE} reads as false: one such row would reject every later update for good.
 	 */
 	private static final String UPSERT_POSITION = """
-			insert into leaderboard (session_key, driver_number, position, event_time)
-			values (:sessionKey, :driverNumber, :position, :eventTime)
+			insert into leaderboard (session_key, driver_number, position, event_time, run_id)
+			values (:sessionKey, :driverNumber, :position, :eventTime,
+			        coalesce(cast(:runId as timestamptz), '-infinity'))
 			on conflict (session_key, driver_number) do update
 			   set position   = excluded.position,
 			       event_time = excluded.event_time,
+			       run_id     = excluded.run_id,
 			       updated_at = now()
-			 where leaderboard.event_time <= excluded.event_time
+			 where (leaderboard.run_id, leaderboard.event_time) <= (excluded.run_id, excluded.event_time)
 			""";
 
 	/** No time guard: STATIC records carry no event time of their own and do not change mid-broadcast. */
@@ -78,6 +87,7 @@ public class PostgresLeaderboardStore implements LeaderboardStore {
 				.param("driverNumber", position.driverNumber())
 				.param("position", position.position())
 				.param("eventTime", Timestamp.from(position.eventTime()))
+				.param("runId", position.runId() != null ? Timestamp.from(position.runId()) : null)
 				.update();
 	}
 
@@ -105,6 +115,11 @@ public class PostgresLeaderboardStore implements LeaderboardStore {
 	 * Drops the whole read-model of one session - roster included, because the broadcast re-sends it
 	 * as its opening snapshot. Scoped by {@code session_key} so a reset never touches a session some
 	 * other viewer is watching.
+	 *
+	 * <p>Since the run epoch it is no longer what makes a second run visible - the pair comparison
+	 * does that on its own. It is left on the restart path for what the comparison cannot do: clear a
+	 * driver the new run has no record for, and give the viewer who pressed the button an empty table
+	 * that fills again rather than a finishing order that rewinds.
 	 */
 	@Override
 	public void resetSession(long sessionKey) {
