@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter xmlns="https://github.com/spotbugs/filter/3.0.0"
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                xsi:schemaLocation="https://github.com/spotbugs/filter/3.0.0 https://raw.githubusercontent.com/spotbugs/spotbugs/master/spotbugs/etc/findbugsfilter.xsd">
+
+	<!-- Spring writes into @Value and @Autowired fields by reflection, so SpotBugs sees a field
+	     that nothing in the bytecode assigns. -->
+	<Match>
+		<Bug pattern="UWF_FIELD_NOT_INITIALIZED_IN_CONSTRUCTOR"/>
+	</Match>
+
+	<!-- Records expose their components directly. That is the point of a record, and every DTO
+	     here is one. -->
+	<Match>
+		<Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+	</Match>
+
+	<!-- Validating arguments in a constructor is the pattern here, and the detector reads any throw
+	     there as an opening for a finalizer attack. No class in this codebase declares finalize(),
+	     which is what that attack needs. -->
+	<Match>
+		<Bug pattern="CT_CONSTRUCTOR_THROW"/>
+	</Match>
+
+	<!-- readLines hands the caller a lazy stream and documents that the caller closes it; the
+	     onClose hook releases the blob handle. SpotBugs sees only a stream left open on return. -->
+	<Match>
+		<Class name="io.github.sever0x.opentelemetry.replay.reader.JsonReader"/>
+		<Method name="readLines"/>
+		<Bug pattern="OS_OPEN_STREAM"/>
+	</Match>
+
+	<!-- Path.getParent() returns null only for a root path. Every key here comes from
+	     StorageKeyBuilder, so the target is at least root/bucket/name and the parent exists. -->
+	<Match>
+		<Class name="io.github.sever0x.opentelemetry.data.storage.LocalBlobStore"/>
+		<Method name="putObject"/>
+		<Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+	</Match>
+
+</FindBugsFilter>

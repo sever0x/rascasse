@@ -1,0 +1,60 @@
+version: 2
+
+updates:
+  # One pull request for the whole Spring Boot line. Boot manages the versions of Kafka, Jackson and
+  # the rest, so splitting them produces pull requests that cannot be merged on their own.
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+    open-pull-requests-limit: 5
+    groups:
+      spring-boot:
+        patterns:
+          - 'org.springframework.boot:*'
+      build-plugins:
+        patterns:
+          - 'org.apache.maven.plugins:*'
+          - 'com.github.spotbugs:*'
+          - 'net.sourceforge.pmd:*'
+      test:
+        patterns:
+          - 'org.testcontainers:*'
+    commit-message:
+      prefix: 'chore'
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+    open-pull-requests-limit: 5
+    groups:
+      react:
+        patterns:
+          - 'react'
+          - 'react-dom'
+      tooling:
+        patterns:
+          - 'vite'
+          - '@vitejs/*'
+          - 'eslint'
+          - '@eslint/*'
+          - 'eslint-plugin-*'
+          - 'globals'
+    commit-message:
+      prefix: 'chore'
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns:
+          - '*'
+    commit-message:
+      prefix: 'chore'

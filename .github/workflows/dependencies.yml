@@ -1,0 +1,45 @@
+name: Dependencies
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - '**/pom.xml'
+      - 'frontend/package-lock.json'
+      - '.github/workflows/dependencies.yml'
+  # A dependency that was clean on Monday can carry a published CVE by Friday without one line of
+  # this repository changing. The weekly run is what catches that.
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: deps-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  vulnerabilities:
+    name: Trivy scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Trivy carries its own vulnerability database, so it needs no NVD API key - unlike OWASP
+      # dependency-check, which is rate-limited without one.
+      - name: Scan Maven and npm dependencies
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+          # The scanner binary, pinned as well. The vulnerability database it downloads is always
+          # current, so pinning the binary costs no detection.
+          version: v0.70.0

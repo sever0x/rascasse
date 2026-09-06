@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="opentelemetry"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+
+	<description>
+		Bug-shaped rules only. Style is settled by the conventions in CLAUDE.md, so the formatting
+		and naming categories are left out - they would report hundreds of findings and prove
+		nothing. What stays are the rules that mark a defect: a swallowed exception, a resource that
+		is never closed, a branch that cannot be reached.
+	</description>
+
+	<rule ref="category/java/errorprone.xml">
+		<!-- A record with a null component is normal here: RawEvent.driverNumber is null for every
+		     session-keyed stream. -->
+		<exclude name="NullAssignment"/>
+		<!-- Spring reads properties from application.yaml; a literal in a @Value default is fine. -->
+		<exclude name="AvoidLiteralsInIfCondition"/>
+		<exclude name="AvoidDuplicateLiterals"/>
+		<!-- Tests name their fixtures after the domain, and JUnit fields are package-private. -->
+		<exclude name="TestClassWithoutTestCases"/>
+		<!-- Every record component is a field with an accessor of the same name. That is the
+		     definition of a record, and this codebase is built out of them. -->
+		<exclude name="AvoidFieldNameMatchingMethodName"/>
+	</rule>
+
+	<rule ref="category/java/bestpractices.xml">
+		<!-- SLF4J placeholders already defer the formatting, so an isDebugEnabled guard around
+		     log.debug("...{}", x) buys nothing and hides the call. -->
+		<exclude name="GuardLogStatement"/>
+		<!-- AssertJ assertions are invisible to PMD, so every test would read as assertion-free. -->
+		<exclude name="UnitTestShouldIncludeAssert"/>
+		<exclude name="UnitTestContainsTooManyAsserts"/>
+		<exclude name="UnitTestAssertionsShouldIncludeMessage"/>
+	</rule>
+
+	<rule ref="category/java/multithreading.xml">
+		<!-- Spring owns the threads; @Async and the Kafka listener containers are not our pools. -->
+		<exclude name="DoNotUseThreads"/>
+		<!-- A HashMap built inside one method and never shared needs no concurrent map; the rule
+		     cannot tell the difference. -->
+		<exclude name="UseConcurrentHashMap"/>
+	</rule>
+
+	<!-- A method that runs off the page is the one bug report nobody can read. Loose limits, so
+	     only a genuine outlier trips them. -->
+	<rule ref="category/java/design.xml/NcssCount">
+		<properties>
+			<property name="methodReportLevel" value="80"/>
+			<property name="classReportLevel" value="800"/>
+		</properties>
+	</rule>
+	<rule ref="category/java/design.xml/CyclomaticComplexity">
+		<properties>
+			<property name="classReportLevel" value="120"/>
+			<property name="methodReportLevel" value="15"/>
+		</properties>
+	</rule>
+	<rule ref="category/java/design.xml/CollapsibleIfStatements"/>
+	<rule ref="category/java/design.xml/SimplifiedTernary"/>
+	<rule ref="category/java/design.xml/UselessOverridingMethod"/>
+
+</ruleset>
