@@ -28,11 +28,19 @@ public class ReplayController {
 	 * second tab needs no guard on the caller's side. The answer says which happened: {@code 409}
 	 * rather than a second {@code 202} that would read as a second broadcast. A caller that only
 	 * wants the session playing can treat both as success; one that wants a fresh run stops it first.
+	 *
+	 * <p>{@code 404} for a key the archive index does not carry. This port answers it itself, rather
+	 * than leaving the guard to whoever calls it: the key is what the broadcast lock is taken on, so
+	 * a key that can never play must be refused before anything is locked.
 	 */
 	@PostMapping("/replay/{sessionKey}")
 	public ResponseEntity<BroadcastState> start(@PathVariable long sessionKey) {
 		Orchestrator.StartResult result = orchestrator.start(sessionKey);
-		HttpStatus status = result == Orchestrator.StartResult.STARTED ? HttpStatus.ACCEPTED : HttpStatus.CONFLICT;
+		HttpStatus status = switch (result) {
+			case STARTED -> HttpStatus.ACCEPTED;
+			case ALREADY_RUNNING -> HttpStatus.CONFLICT;
+			case NOT_FOUND -> HttpStatus.NOT_FOUND;
+		};
 		return ResponseEntity.status(status).body(orchestrator.state(sessionKey));
 	}
 
@@ -44,6 +52,10 @@ public class ReplayController {
 	 * <p>{@code 200} once stopped, {@code 404} if nothing was on air, {@code 504} if the broadcast did
 	 * not unwind within the grace period. The last one is not a lie the caller can ignore: the old run
 	 * may still be producing, so a restart on top of it would mix two runs.
+	 *
+	 * <p>{@code 409} if a second run of the session took the lock while this call was waiting. The
+	 * run named in the request is over, but the session is on air again, so the answer must not read
+	 * as "free to start". The body carries the run that holds it now.
 	 */
 	@DeleteMapping("/replay/{sessionKey}")
 	public ResponseEntity<BroadcastState> stop(@PathVariable long sessionKey) {
@@ -52,6 +64,7 @@ public class ReplayController {
 			case STOPPED -> HttpStatus.OK;
 			case NOT_RUNNING -> HttpStatus.NOT_FOUND;
 			case TIMED_OUT -> HttpStatus.GATEWAY_TIMEOUT;
+			case SUPERSEDED -> HttpStatus.CONFLICT;
 		};
 		return ResponseEntity.status(status).body(orchestrator.state(sessionKey));
 	}
