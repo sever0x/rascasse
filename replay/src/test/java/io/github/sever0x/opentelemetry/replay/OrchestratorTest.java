@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -199,6 +200,75 @@ class OrchestratorTest {
 		assertThat(sink.events).hasSize(2);
 	}
 
+	@Test
+	void refusesToReleaseTheLockOfASessionNobodyIsBroadcasting() {
+		assertThat(orchestrator.forceRelease(SESSION)).isEqualTo(Orchestrator.ReleaseResult.NOT_RUNNING);
+
+		orchestrator.start(SESSION);
+		awaitFirstRecord();
+		orchestrator.stop(SESSION);
+
+		// The entry outlives the run, but the run is over, so there is no lock to take away.
+		assertThat(orchestrator.forceRelease(SESSION)).isEqualTo(Orchestrator.ReleaseResult.NOT_RUNNING);
+	}
+
+	/**
+	 * The guarantee the operator's release rests on. A run stalled in a read of the archive answers no
+	 * interrupt: the read neither observes nor consumes the flag. Releasing its lock frees the session
+	 * at once, and the moment the read finally returns, the old thread must send nothing - or two runs
+	 * of one session would write, the old one from further along the timeline.
+	 */
+	@Test
+	void aReleasedRunSendsNothingWhenItsReadFinallyReturns() throws IOException {
+		Stall stall = new Stall();
+		when(jsonReader.readLines(anyString())).thenAnswer(invocation -> stallingLines(stall));
+
+		orchestrator.start(SESSION);
+		stall.awaitEntered();
+		Instant stuckRun = orchestrator.state(SESSION).runId();
+
+		assertThat(orchestrator.forceRelease(SESSION)).isEqualTo(Orchestrator.ReleaseResult.RELEASED);
+		assertThat(orchestrator.state(SESSION).phase()).isEqualTo(BroadcastPhase.IDLE);
+		assertThat(orchestrator.start(SESSION)).isEqualTo(Orchestrator.StartResult.STARTED);
+		Instant newRun = orchestrator.state(SESSION).runId();
+		await().atMost(Duration.ofSeconds(5))
+				.until(() -> sink.events.stream().anyMatch(event -> newRun.equals(event.runId())));
+
+		stall.release();
+
+		await().during(Duration.ofMillis(300))
+				.atMost(Duration.ofSeconds(2))
+				.until(() -> sink.events.stream().noneMatch(event -> stuckRun.equals(event.runId())));
+	}
+
+	/**
+	 * The same guarantee for the static snapshot, which is the costlier half. It has no timeline to
+	 * pace it and no check of its own, so a run stalled there would send every remaining roster record
+	 * in one go the moment its read returned.
+	 */
+	@Test
+	void aReleasedRunSendsNoMoreOfItsStaticSnapshot() throws IOException {
+		Stall stall = new Stall();
+		when(manifestReader.readForSession(SESSION)).thenReturn(new ResolvedManifest(SESSION, SESSION_START,
+				List.of(new ResolvedStream(StreamType.DRIVERS, List.of("drivers.jsonl.gz")),
+						new ResolvedStream(StreamType.POSITION, List.of("position.jsonl.gz")))));
+		when(jsonReader.readLines("drivers.jsonl.gz")).thenAnswer(invocation -> stallingLines(stall));
+		when(jsonReader.readLines("position.jsonl.gz")).thenAnswer(invocation -> lines());
+
+		orchestrator.start(SESSION);
+		stall.awaitEntered();
+		Instant stuckRun = orchestrator.state(SESSION).runId();
+		// The first roster record went before the read stalled; the other four are what must not go.
+		long deliveredBeforeTheStall = sink.events.stream().filter(event -> stuckRun.equals(event.runId())).count();
+
+		assertThat(orchestrator.forceRelease(SESSION)).isEqualTo(Orchestrator.ReleaseResult.RELEASED);
+		stall.release();
+
+		await().during(Duration.ofMillis(300))
+				.atMost(Duration.ofSeconds(2))
+				.until(() -> sink.events.stream().filter(event -> stuckRun.equals(event.runId())).count() == deliveredBeforeTheStall);
+	}
+
 	/** The lock itself, because "nothing was locked" is the property under test and has no getter. */
 	@SuppressWarnings("unchecked")
 	private Map<String, Object> sessionLock() throws Exception {
@@ -218,6 +288,48 @@ class OrchestratorTest {
 
 	private Stream<JsonNode> lines() {
 		return TIMELINE.lines().map(mapper::readTree);
+	}
+
+	/**
+	 * Five records whose second one cannot be read until the stall is released. It stands for a read
+	 * of the archive that hangs: the wait spins rather than sleeps, so it answers no interrupt, which
+	 * is what {@code Files.newInputStream} does on this platform.
+	 */
+	private Stream<JsonNode> stallingLines(Stall stall) {
+		return IntStream.range(0, 5).mapToObj(i -> {
+			if (i == 1) {
+				stall.enterOnce();
+			}
+			return mapper.readTree("{\"driver_number\":1,\"position\":1,\"date\":\"" + SESSION_START.plusMillis(i) + "\"}");
+		});
+	}
+
+	/** A read that hangs once, and only for the first thread that reaches it. */
+	private static final class Stall {
+
+		private final CountDownLatch entered = new CountDownLatch(1);
+
+		private volatile boolean used;
+		private volatile boolean released;
+
+		private void enterOnce() {
+			if (used) {
+				return;
+			}
+			used = true;
+			entered.countDown();
+			while (!released) {
+				Thread.onSpinWait();
+			}
+		}
+
+		private void awaitEntered() {
+			await().atMost(Duration.ofSeconds(5)).until(() -> entered.getCount() == 0);
+		}
+
+		private void release() {
+			released = true;
+		}
 	}
 
 	/** {@code count} records a millisecond apart, so at 1x the pace allows a millisecond per record. */

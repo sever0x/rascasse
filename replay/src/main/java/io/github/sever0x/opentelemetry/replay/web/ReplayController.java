@@ -69,6 +69,28 @@ public class ReplayController {
 		return ResponseEntity.status(status).body(orchestrator.state(sessionKey));
 	}
 
+	/**
+	 * Drops the lock of a run that answered a stop with {@code 504}, so the session can be started
+	 * again. An operator calls this by hand; nothing calls it automatically, and the read plane does
+	 * not know it exists.
+	 *
+	 * <p>It is the unsafe half of the pair, and it is separate from {@code DELETE /replay/{key}} for
+	 * that reason: the stuck run is not gone, only unreachable. It sends nothing more, but it still
+	 * holds a thread and shares the sink with whatever starts next.
+	 *
+	 * <p>{@code 200} once released, {@code 404} if no run of the session holds the lock - which is
+	 * also the answer when a newer run took it while this call was reading.
+	 */
+	@DeleteMapping("/replay/{sessionKey}/lock")
+	public ResponseEntity<BroadcastState> release(@PathVariable long sessionKey) {
+		Orchestrator.ReleaseResult result = orchestrator.forceRelease(sessionKey);
+		HttpStatus status = switch (result) {
+			case RELEASED -> HttpStatus.OK;
+			case NOT_RUNNING -> HttpStatus.NOT_FOUND;
+		};
+		return ResponseEntity.status(status).body(orchestrator.state(sessionKey));
+	}
+
 	@GetMapping("/replay/{sessionKey}")
 	public BroadcastState status(@PathVariable long sessionKey) {
 		return orchestrator.state(sessionKey);

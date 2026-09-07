@@ -89,4 +89,21 @@ class ReplayControllerTest {
 		assertThat(controller.stop(SESSION).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
 		assertThat(controller.stop(SESSION).getBody().runId()).isEqualTo(secondRun);
 	}
+
+	/** The release is a second path, not a fallback inside the stop: only this mapping can trigger it. */
+	@Test
+	void answers200ForALockItReleased() {
+		when(orchestrator.forceRelease(SESSION)).thenReturn(Orchestrator.ReleaseResult.RELEASED);
+		when(orchestrator.state(anyLong())).thenReturn(BroadcastState.idle());
+
+		assertThat(controller.release(SESSION).getStatusCode()).isEqualTo(HttpStatus.OK);
+	}
+
+	@Test
+	void answers404ForAReleaseOfASessionThatHoldsNoLock() {
+		when(orchestrator.forceRelease(SESSION)).thenReturn(Orchestrator.ReleaseResult.NOT_RUNNING);
+		when(orchestrator.state(anyLong())).thenReturn(BroadcastState.idle());
+
+		assertThat(controller.release(SESSION).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+	}
 }

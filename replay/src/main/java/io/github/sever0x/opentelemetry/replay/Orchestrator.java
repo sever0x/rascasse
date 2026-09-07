@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -105,6 +106,16 @@ public class Orchestrator {
 		SUPERSEDED
 	}
 
+	/** What {@link #forceRelease} did. */
+	public enum ReleaseResult {
+
+		/** The lock of the stuck run was dropped; the session can be started again. */
+		RELEASED,
+
+		/** No run of this session holds the lock, so there was nothing to release. */
+		NOT_RUNNING
+	}
+
 	/**
 	 * Starts the broadcast for {@code sessionKey} on a background thread and returns immediately. One
 	 * broadcast per session: a second call while the first is still running is refused.
@@ -170,6 +181,10 @@ public class Orchestrator {
 		if (broadcast == null || broadcast.phase != BroadcastPhase.RUNNING) {
 			return StopResult.NOT_RUNNING;
 		}
+		// Before the interrupt, so a thread that is about to send finds the flag already set. The
+		// interrupt alone does not stop this run: a read of the archive neither observes nor consumes
+		// it, and drainSink clears it.
+		broadcast.cancelled = true;
 		broadcast.task.cancel(true);
 		try {
 			if (broadcast.finished.await(SHUTDOWN_GRACE.toSeconds(), TimeUnit.SECONDS)) {
@@ -206,6 +221,35 @@ public class Orchestrator {
 	}
 
 	/**
+	 * Drops the lock of a run that did not answer a stop, so the session can be started again. This is
+	 * the operator's last resort behind a TIMED_OUT, not an automatic step: a read of the archive
+	 * answers no interrupt, and only the thread of the run clears the phase, so without this the
+	 * session is refused until the process restarts.
+	 *
+	 * <p>The released run is marked cancelled first, and every record leaves through {@link #emit}, so
+	 * a thread that comes back from its read after the release emits nothing. What it still does is
+	 * drain the shared sink and count itself out against an entry nobody holds.
+	 *
+	 * <p>The entry is removed by value. Removing by key alone would drop the entry a concurrent start
+	 * had just put there and orphan a live broadcast - the failure this is meant to end.
+	 */
+	public ReleaseResult forceRelease(long sessionKey) {
+		String key = String.valueOf(sessionKey);
+		Broadcast broadcast = sessionLock.get(key);
+		if (broadcast == null || broadcast.phase != BroadcastPhase.RUNNING) {
+			return ReleaseResult.NOT_RUNNING;
+		}
+		broadcast.cancelled = true;
+		if (!sessionLock.remove(key, broadcast)) {
+			LOG.warn("Session {} was restarted while its lock was being released; the newer run keeps the lock", sessionKey);
+			return ReleaseResult.NOT_RUNNING;
+		}
+		LOG.warn("Released the lock of session {} by hand (run {}). The thread of that run may still hold a read of the archive; "
+				+ "it will send nothing more, but it shares the sink with whatever starts next", sessionKey, broadcast.runId);
+		return ReleaseResult.RELEASED;
+	}
+
+	/**
 	 * What the broadcast of this session is doing. Reads the same map {@link #start} writes, so the
 	 * answer is the real state and not a second copy of it; serving turns it into the status a viewer
 	 * sees and into the decision of whether opening the session should start it.
@@ -230,8 +274,13 @@ public class Orchestrator {
 		broadcast.started = true;
 		BroadcastPhase outcome = BroadcastPhase.FAILED;
 		try {
-			doReplay(sessionKey, broadcast.runId);
+			doReplay(sessionKey, broadcast);
 			outcome = Thread.currentThread().isInterrupted() ? BroadcastPhase.CANCELLED : BroadcastPhase.FINISHED;
+		} catch (InterruptedException e) {
+			// Thrown by emit, which answers the cancellation flag rather than the interrupt flag: this
+			// run was stopped even if nothing ever interrupted its thread.
+			outcome = BroadcastPhase.CANCELLED;
+			LOG.info("Replay of session {} was stopped", sessionKey);
 		} catch (Exception e) {
 			if (Thread.currentThread().isInterrupted()) {
 				outcome = BroadcastPhase.CANCELLED;
@@ -246,7 +295,7 @@ public class Orchestrator {
 		}
 	}
 
-	private void doReplay(long sessionKey, Instant runId) throws IOException {
+	private void doReplay(long sessionKey, Broadcast broadcast) throws IOException, InterruptedException {
 		try {
 			ResolvedManifest manifest = manifestReader.readForSession(sessionKey);
 			Map<StreamType.Role, List<ResolvedStream>> streams = new HashMap<>();
@@ -260,8 +309,8 @@ public class Orchestrator {
 			List<ResolvedStream> timeseries = streams.getOrDefault(StreamType.Role.TIMESERIES, List.of());
 			List<ResolvedStream> derivedTime = streams.getOrDefault(StreamType.Role.DERIVED_TIME, List.of());
 
-			emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest, runId);
-			replay(buildSources(timeseries, derivedTime, manifest, runId));
+			emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest, broadcast);
+			replay(buildSources(timeseries, derivedTime, manifest, broadcast.runId), broadcast);
 		} finally {
 			// The sink delivers asynchronously, so the broadcast is only really over once its buffer
 			// has drained. Runs on the failure path too: whatever did get sent still has to land, and
@@ -347,15 +396,38 @@ public class Orchestrator {
 	 * Fire STATIC streams (drivers, results, ...) once before the broadcast - they carry no event time.
 	 * Two runs of one session send the same records stamped with the same session start, so the run id
 	 * is the only thing that tells their snapshots apart.
+	 *
+	 * <p>The records are walked with an iterator and not with {@code forEach}, because {@link #emit}
+	 * ends the snapshot by throwing and a lambda cannot. This loop has no timeline to pace it, so a
+	 * stop that is not seen here sends the whole remainder of the snapshot.
 	 */
-	private void emitStaticSnapshot(List<ResolvedStream> staticStreams, ResolvedManifest manifest, Instant runId) throws IOException {
+	private void emitStaticSnapshot(List<ResolvedStream> staticStreams, ResolvedManifest manifest, Broadcast broadcast) throws IOException, InterruptedException {
 		for (ResolvedStream stream : staticStreams) {
 			for (String file : stream.files()) {
 				try (Stream<JsonNode> lines = jsonReader.readLines(file)) {
-					lines.forEach(node -> eventSink.send(RawEvent.of(manifest.sessionKey(), runId, stream.type(), manifest.sessionStart(), node)));
+					for (Iterator<JsonNode> nodes = lines.iterator(); nodes.hasNext(); ) {
+						emit(broadcast, RawEvent.of(manifest.sessionKey(), broadcast.runId, stream.type(), manifest.sessionStart(), nodes.next()));
+					}
 				}
 			}
 		}
+	}
+
+	/**
+	 * The one way a record leaves a broadcast. Both send sites go through it, so a run that was stopped
+	 * sends nothing more, whatever its thread was blocked in when the stop arrived.
+	 *
+	 * <p>The interrupt flag cannot carry this on its own. A read of the archive is uninterruptible
+	 * here, so a thread stalled in one comes back holding a record it has already taken off the merge
+	 * and sends it after the stop was answered; {@link #drainSink} clears the flag; and a second
+	 * {@code cancel} delivers no interrupt once the task has left its NEW state. The flag on the run
+	 * is set once and never cleared, so it survives all three.
+	 */
+	private void emit(Broadcast broadcast, RawEvent event) throws InterruptedException {
+		if (broadcast.cancelled) {
+			throw new InterruptedException("stop requested");
+		}
+		eventSink.send(event);
 	}
 
 	/**
@@ -371,13 +443,13 @@ public class Orchestrator {
 	 * than the tempo leaves the deadline in the past on every record, no sleep happens, and a stop
 	 * request would then be seen only when the timeline runs out - hours later.
 	 */
-	private void replay(List<MergeSource> sources) {
+	private void replay(List<MergeSource> sources, Broadcast broadcast) {
 		int speed = replayProperties.getSpeed();
 		Instant eventStart = null;
 		Instant wallStart = null;
 		try (KWayMerger merger = new KWayMerger(sources)) {
 			while (merger.hasNext()) {
-				if (Thread.currentThread().isInterrupted()) {
+				if (broadcast.cancelled || Thread.currentThread().isInterrupted()) {
 					throw new InterruptedException("stop requested");
 				}
 				var rawEvent = merger.next();
@@ -392,7 +464,7 @@ public class Orchestrator {
 						Thread.sleep(sleepMillis);
 					}
 				}
-				eventSink.send(rawEvent);
+				emit(broadcast, rawEvent);
 			}
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -415,6 +487,14 @@ public class Orchestrator {
 
 		private volatile Future<?> task;
 		private volatile boolean started;
+
+		/**
+		 * Set by {@link #stop} and {@link #forceRelease}, never cleared, and read by {@link #emit}
+		 * before every record. It is what tells a thread that comes back from an uninterruptible read
+		 * that its run is over.
+		 */
+		private volatile boolean cancelled;
+
 		private volatile BroadcastPhase phase = BroadcastPhase.RUNNING;
 		private volatile Instant finishedAt;
 
