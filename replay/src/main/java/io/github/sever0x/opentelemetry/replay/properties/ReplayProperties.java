@@ -22,6 +22,8 @@ public class ReplayProperties {
 	@Min(1)
 	private int speed = 1;
 
+	// No default on purpose: a silent one would read the archive from the wrong bucket, and the
+	// broadcast would fail on a missing manifest instead of on a missing property.
 	@NotBlank
 	private String bucket;
 
