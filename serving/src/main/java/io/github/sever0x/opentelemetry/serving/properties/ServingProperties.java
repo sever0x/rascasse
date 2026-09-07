@@ -17,7 +17,12 @@ public class ServingProperties {
 	@Pattern(regexp = "postgres", message = "serving.store must be 'postgres'")
 	private String store = "postgres";
 
-	/** Archive bucket the session picker lists from; the read plane never writes to it. */
+	/**
+	 * Archive bucket the session picker lists from; the read plane never writes to it.
+	 *
+	 * <p>No default on purpose: a silent one would list a bucket nobody wrote, and the picker would
+	 * come up empty instead of the startup failing on the missing property.
+	 */
 	@NotBlank
 	private String bucket;
 

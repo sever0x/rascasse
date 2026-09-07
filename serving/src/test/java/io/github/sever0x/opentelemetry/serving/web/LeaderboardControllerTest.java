@@ -96,6 +96,23 @@ class LeaderboardControllerTest {
 		verify(replayLauncher, never()).trigger(anyLong());
 	}
 
+	/**
+	 * A lock an operator freed by hand must not be filled by the next poll. The released run still
+	 * holds a thread and shares replay's sink, so a broadcast started here would write alongside it -
+	 * and the operator asked for a free session, not a new run.
+	 */
+	@Test
+	void doesNotStartABroadcastOfASessionWhoseLockWasReleasedByHand() throws Exception {
+		when(replayLauncher.state(SESSION))
+				.thenReturn(Optional.of(new BroadcastState(BroadcastPhase.RELEASED, RUN, RUN.plusSeconds(60))));
+
+		mockMvc.perform(get("/api/sessions/{key}/leaderboard", SESSION))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("stopped"));
+
+		verify(replayLauncher, never()).trigger(anyLong());
+	}
+
 	/** A replay that cannot be reached must not cost the viewer the rows already in the read-model. */
 	@Test
 	void servesTheRowsItHasWhenReplayCannotBeReached() throws Exception {

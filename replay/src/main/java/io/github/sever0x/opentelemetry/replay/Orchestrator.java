@@ -1,5 +1,6 @@
 package io.github.sever0x.opentelemetry.replay;
 
+import io.github.sever0x.opentelemetry.data.storage.index.SessionIndexReader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.replay.merge.InMemoryTape;
@@ -25,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -61,19 +63,28 @@ public class Orchestrator {
 	private final EventSink eventSink;
 	private final ReplayProperties replayProperties;
 	private final StintTimeResolver stintTimeResolver;
+	private final SessionIndexReader sessionIndexReader;
 
-	public Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver) {
+	public Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader) {
 		this.manifestReader = manifestReader;
 		this.jsonReader = jsonReader;
 		this.eventSink = eventSink;
 		this.replayProperties = replayProperties;
 		this.stintTimeResolver = stintTimeResolver;
+		this.sessionIndexReader = sessionIndexReader;
 	}
 
-	/** What {@link #start} did, so the REST layer can answer 202 or 409 instead of always 202. */
+	/** What {@link #start} did, so the REST layer can answer 202, 409 or 404 instead of always 202. */
 	public enum StartResult {
+
+		/** The run is submitted and the session is locked to it. */
 		STARTED,
-		ALREADY_RUNNING
+
+		/** This session is already on air; the running broadcast is untouched. */
+		ALREADY_RUNNING,
+
+		/** The archive index carries no such session, so nothing was started and nothing locked. */
+		NOT_FOUND
 	}
 
 	/** What {@link #stop} did. */
@@ -86,12 +97,36 @@ public class Orchestrator {
 		NOT_RUNNING,
 
 		/** The broadcast did not unwind within the grace period; it may still be producing. */
-		TIMED_OUT
+		TIMED_OUT,
+
+		/**
+		 * The run this call stopped is over, but a newer run of the same session took the lock while
+		 * this call was waiting. The session is not free, and the caller must not treat it as stopped.
+		 */
+		SUPERSEDED
+	}
+
+	/** What {@link #forceRelease} did. */
+	public enum ReleaseResult {
+
+		/** The lock of the stuck run was dropped; the session can be started again. */
+		RELEASED,
+
+		/** No run of this session holds the lock, so there was nothing to release. */
+		NOT_RUNNING
 	}
 
 	/**
 	 * Starts the broadcast for {@code sessionKey} on a background thread and returns immediately. One
 	 * broadcast per session: a second call while the first is still running is refused.
+	 *
+	 * <p>The key is checked against the archive first and the lock is taken second, never the other
+	 * way round. A key the archive cannot resolve would otherwise hold the lock of that session for
+	 * the life of the process: the manifest read fails on the background thread, the phase becomes
+	 * FAILED, and only a run of that same session clears it - which is the thing that can no longer
+	 * start. The check costs one read of the index blob, and only on the path that starts a run. An
+	 * entry not marked complete is still accepted: the loader writes the manifest before the ingest
+	 * is over, and playing the part that is there is the caller's decision.
 	 *
 	 * <p>The identity of the run is its wall-clock start, taken here. It is stamped on every
 	 * {@link RawEvent} of the run so a reader can order two runs of one session against each other.
@@ -99,6 +134,12 @@ public class Orchestrator {
 	 * the setup between the two calls is not charged against the timeline.
 	 */
 	public StartResult start(long sessionKey) {
+		if (sessionIndexReader.findSession(replayProperties.getBucket(), sessionKey).isEmpty()) {
+			LOG.warn("Refused to broadcast session {}: the archive index of bucket {} carries no such session",
+					sessionKey, replayProperties.getBucket());
+			return StartResult.NOT_FOUND;
+		}
+
 		AtomicReference<StartResult> result = new AtomicReference<>();
 
 		sessionLock.compute(String.valueOf(sessionKey), (key, existing) -> {
@@ -128,16 +169,26 @@ public class Orchestrator {
 	 * producing - further along the timeline, and no longer reachable through the map to be cancelled
 	 * a second time. So the broadcast counts itself out on its own thread, after draining the sink,
 	 * and this waits for that.
+	 *
+	 * <p>The lock is read once, at the top, and the answer describes that entry and no other. Between
+	 * the read and the answer the run can end by itself and a second start can put a newer run in its
+	 * place, and STOPPED would then say "the session is free" about a session that is on air. So the
+	 * answer is given only if the lock still holds the same run; otherwise it is SUPERSEDED.
 	 */
 	public StopResult stop(long sessionKey) {
-		Broadcast broadcast = sessionLock.get(String.valueOf(sessionKey));
+		String key = String.valueOf(sessionKey);
+		Broadcast broadcast = sessionLock.get(key);
 		if (broadcast == null || broadcast.phase != BroadcastPhase.RUNNING) {
 			return StopResult.NOT_RUNNING;
 		}
+		// Before the interrupt, so a thread that is about to send finds the flag already set. The
+		// interrupt alone does not stop this run: a read of the archive neither observes nor consumes
+		// it, and drainSink clears it.
+		broadcast.cancelled = true;
 		broadcast.task.cancel(true);
 		try {
 			if (broadcast.finished.await(SHUTDOWN_GRACE.toSeconds(), TimeUnit.SECONDS)) {
-				return StopResult.STOPPED;
+				return stopped(sessionKey, key, broadcast);
 			}
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -147,10 +198,67 @@ public class Orchestrator {
 		// close it here. Safe only after the grace period, by which time the flag has long settled.
 		if (broadcast.task.isCancelled() && !broadcast.started) {
 			broadcast.finish(BroadcastPhase.CANCELLED);
-			return StopResult.STOPPED;
+			return stopped(sessionKey, key, broadcast);
 		}
 		LOG.warn("Session {} did not stop within {}s; it may still be producing", sessionKey, SHUTDOWN_GRACE.toSeconds());
 		return StopResult.TIMED_OUT;
+	}
+
+	/**
+	 * Says STOPPED only while the lock still holds the run this call stopped. Two runs of one session
+	 * are never the same object, so the reference answers it.
+	 *
+	 * <p>The entry is compared, not removed. It outlives the run on purpose: the phase and the
+	 * finishing time it carries are the only record that this session was ever played, and a reader
+	 * that saw an empty lock instead would read the session as never played and start it again.
+	 */
+	private StopResult stopped(long sessionKey, String key, Broadcast broadcast) {
+		if (sessionLock.get(key) == broadcast) {
+			return StopResult.STOPPED;
+		}
+		LOG.warn("Session {} was restarted while its stop was waiting; the session is on air again and is not free", sessionKey);
+		return StopResult.SUPERSEDED;
+	}
+
+	/**
+	 * Drops the lock of a run that did not answer a stop, so the session can be started again. This is
+	 * the operator's last resort behind a TIMED_OUT, not an automatic step: a read of the archive
+	 * answers no interrupt, and only the thread of the run clears the phase, so without this the
+	 * session is refused until the process restarts.
+	 *
+	 * <p>The released run is marked cancelled first, and every record leaves through {@link #emit}, so
+	 * a thread that comes back from its read after the release sends at most the record it had already
+	 * handed to the sink. What it still does is drain the shared sink.
+	 *
+	 * <p>The entry is marked RELEASED, not removed. RELEASED is not RUNNING, so the session is free to
+	 * start, and the entry still names the run that was let go. An empty lock instead reads as "never
+	 * played", and serving starts a broadcast on exactly that reading - so removing the entry would
+	 * answer the operator's release with a run nobody asked for, sharing the sink with the one just
+	 * released.
+	 *
+	 * <p>The phase is flipped under the lock of the run, so a run that ended by itself between the map
+	 * read and here keeps its own outcome and this answers NOT_RUNNING. That also covers the newer run
+	 * a concurrent start may have put in the map: it is a different object, and this one is no longer
+	 * RUNNING.
+	 */
+	public ReleaseResult forceRelease(long sessionKey) {
+		Broadcast broadcast = sessionLock.get(String.valueOf(sessionKey));
+		if (broadcast == null) {
+			return ReleaseResult.NOT_RUNNING;
+		}
+		// Before the phase, so the flag is already set the moment the session becomes startable: a
+		// thread coming back from its read must not send alongside the run that replaces it.
+		broadcast.cancelled = true;
+		if (!broadcast.release()) {
+			LOG.warn("Session {} holds no running broadcast to release; the run ended by itself or a newer one holds the lock", sessionKey);
+			return ReleaseResult.NOT_RUNNING;
+		}
+		// A read of the archive answers no interrupt, but a run merely asleep between two records
+		// does, and that sleep is the whole gap in the timeline - minutes of it at 1x.
+		broadcast.task.cancel(true);
+		LOG.warn("Released the lock of session {} by hand (run {}). The thread of that run may still hold a read of the archive; "
+				+ "it shares the sink with whatever starts next", sessionKey, broadcast.runId);
+		return ReleaseResult.RELEASED;
 	}
 
 	/**
@@ -178,8 +286,13 @@ public class Orchestrator {
 		broadcast.started = true;
 		BroadcastPhase outcome = BroadcastPhase.FAILED;
 		try {
-			doReplay(sessionKey, broadcast.runId);
+			doReplay(sessionKey, broadcast);
 			outcome = Thread.currentThread().isInterrupted() ? BroadcastPhase.CANCELLED : BroadcastPhase.FINISHED;
+		} catch (InterruptedException e) {
+			// Thrown by emit, which answers the cancellation flag rather than the interrupt flag: this
+			// run was stopped even if nothing ever interrupted its thread.
+			outcome = BroadcastPhase.CANCELLED;
+			LOG.info("Replay of session {} was stopped", sessionKey);
 		} catch (Exception e) {
 			if (Thread.currentThread().isInterrupted()) {
 				outcome = BroadcastPhase.CANCELLED;
@@ -194,7 +307,7 @@ public class Orchestrator {
 		}
 	}
 
-	private void doReplay(long sessionKey, Instant runId) throws IOException {
+	private void doReplay(long sessionKey, Broadcast broadcast) throws IOException, InterruptedException {
 		try {
 			ResolvedManifest manifest = manifestReader.readForSession(sessionKey);
 			Map<StreamType.Role, List<ResolvedStream>> streams = new HashMap<>();
@@ -208,8 +321,8 @@ public class Orchestrator {
 			List<ResolvedStream> timeseries = streams.getOrDefault(StreamType.Role.TIMESERIES, List.of());
 			List<ResolvedStream> derivedTime = streams.getOrDefault(StreamType.Role.DERIVED_TIME, List.of());
 
-			emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest, runId);
-			replay(buildSources(timeseries, derivedTime, manifest, runId));
+			emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest, broadcast);
+			replay(buildSources(timeseries, derivedTime, manifest, broadcast.runId), broadcast);
 		} finally {
 			// The sink delivers asynchronously, so the broadcast is only really over once its buffer
 			// has drained. Runs on the failure path too: whatever did get sent still has to land, and
@@ -295,15 +408,42 @@ public class Orchestrator {
 	 * Fire STATIC streams (drivers, results, ...) once before the broadcast - they carry no event time.
 	 * Two runs of one session send the same records stamped with the same session start, so the run id
 	 * is the only thing that tells their snapshots apart.
+	 *
+	 * <p>The records are walked with an iterator and not with {@code forEach}, because {@link #emit}
+	 * ends the snapshot by throwing and a lambda cannot. This loop has no timeline to pace it, so a
+	 * stop that is not seen here sends the whole remainder of the snapshot.
 	 */
-	private void emitStaticSnapshot(List<ResolvedStream> staticStreams, ResolvedManifest manifest, Instant runId) throws IOException {
+	private void emitStaticSnapshot(List<ResolvedStream> staticStreams, ResolvedManifest manifest, Broadcast broadcast) throws IOException, InterruptedException {
 		for (ResolvedStream stream : staticStreams) {
 			for (String file : stream.files()) {
 				try (Stream<JsonNode> lines = jsonReader.readLines(file)) {
-					lines.forEach(node -> eventSink.send(RawEvent.of(manifest.sessionKey(), runId, stream.type(), manifest.sessionStart(), node)));
+					for (Iterator<JsonNode> nodes = lines.iterator(); nodes.hasNext(); ) {
+						emit(broadcast, RawEvent.of(manifest.sessionKey(), broadcast.runId, stream.type(), manifest.sessionStart(), nodes.next()));
+					}
 				}
 			}
 		}
+	}
+
+	/**
+	 * The one way a record leaves a broadcast. Both send sites go through it, so a run that was stopped
+	 * sends no further record, whatever its thread was blocked in when the stop arrived.
+	 *
+	 * <p>The flag is read before the send and not inside it, so a thread already handing a record to
+	 * the sink - a Kafka producer with a full buffer blocks there - finishes that one record after the
+	 * stop was answered. Every record after it is refused.
+	 *
+	 * <p>The interrupt flag cannot carry this on its own. A read of the archive is uninterruptible
+	 * here, so a thread stalled in one comes back holding a record it has already taken off the merge
+	 * and sends it after the stop was answered; {@link #drainSink} clears the flag; and a second
+	 * {@code cancel} delivers no interrupt once the task has left its NEW state. The flag on the run
+	 * is set once and never cleared, so it survives all three.
+	 */
+	private void emit(Broadcast broadcast, RawEvent event) throws InterruptedException {
+		if (broadcast.cancelled) {
+			throw new InterruptedException("stop requested");
+		}
+		eventSink.send(event);
 	}
 
 	/**
@@ -319,13 +459,13 @@ public class Orchestrator {
 	 * than the tempo leaves the deadline in the past on every record, no sleep happens, and a stop
 	 * request would then be seen only when the timeline runs out - hours later.
 	 */
-	private void replay(List<MergeSource> sources) {
+	private void replay(List<MergeSource> sources, Broadcast broadcast) {
 		int speed = replayProperties.getSpeed();
 		Instant eventStart = null;
 		Instant wallStart = null;
 		try (KWayMerger merger = new KWayMerger(sources)) {
 			while (merger.hasNext()) {
-				if (Thread.currentThread().isInterrupted()) {
+				if (broadcast.cancelled || Thread.currentThread().isInterrupted()) {
 					throw new InterruptedException("stop requested");
 				}
 				var rawEvent = merger.next();
@@ -340,7 +480,7 @@ public class Orchestrator {
 						Thread.sleep(sleepMillis);
 					}
 				}
-				eventSink.send(rawEvent);
+				emit(broadcast, rawEvent);
 			}
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -349,9 +489,9 @@ public class Orchestrator {
 	}
 
 	/**
-	 * One broadcast of one session. The phase is set when the run is submitted and cleared only by the
-	 * thread of the run, so "on air" answers the real state of that thread rather than the bookkeeping
-	 * of its task.
+	 * One broadcast of one session. The phase is set when the run is submitted and cleared by the
+	 * thread of the run - or, for a run that no longer answers, by {@link #forceRelease} - so "on air"
+	 * answers the real state of that thread rather than the bookkeeping of its task.
 	 */
 	private static final class Broadcast {
 
@@ -363,6 +503,14 @@ public class Orchestrator {
 
 		private volatile Future<?> task;
 		private volatile boolean started;
+
+		/**
+		 * Set by {@link #stop} and {@link #forceRelease}, never cleared, and read by {@link #emit}
+		 * before every record. It is what tells a thread that comes back from an uninterruptible read
+		 * that its run is over.
+		 */
+		private volatile boolean cancelled;
+
 		private volatile BroadcastPhase phase = BroadcastPhase.RUNNING;
 		private volatile Instant finishedAt;
 
@@ -372,7 +520,8 @@ public class Orchestrator {
 
 		/**
 		 * Records how the broadcast ended, once. The guard makes a second call a no-op, which is what
-		 * lets {@code stop} close out a task the pool never started without racing the pool.
+		 * lets {@code stop} close out a task the pool never started without racing the pool, and what
+		 * keeps a released run from overwriting the phase the operator's release left behind.
 		 */
 		private synchronized void finish(BroadcastPhase outcome) {
 			if (phase != BroadcastPhase.RUNNING) {
@@ -381,6 +530,26 @@ public class Orchestrator {
 			finishedAt = Instant.now();
 			phase = outcome;
 			finished.countDown();
+		}
+
+		/**
+		 * Takes the session away from this run, once. {@code finishedAt} is then the moment the lock
+		 * was let go, which is the last thing anyone knows about the run.
+		 *
+		 * <p>The latch stays shut on purpose. The run may still be alive, and a stop waiting on it must
+		 * not be told the thread is gone and the sink drained; it waits out its grace period and
+		 * answers TIMED_OUT, which is what really happened.
+		 *
+		 * @return {@code false} if this run no longer holds the session - it ended by itself, or the
+		 *         lock was released already
+		 */
+		private synchronized boolean release() {
+			if (phase != BroadcastPhase.RUNNING) {
+				return false;
+			}
+			finishedAt = Instant.now();
+			phase = BroadcastPhase.RELEASED;
+			return true;
 		}
 
 		private BroadcastState snapshot() {

@@ -40,13 +40,17 @@ public enum BroadcastStatus {
 	 * <p>IDLE is refused rather than mapped. It is the one phase that makes the controller act, and
 	 * what the viewer is then told - STARTING or UNAVAILABLE - depends on whether the trigger reached
 	 * replay, which this method cannot know.
+	 *
+	 * <p>RELEASED reads as STOPPED. The viewer's question is whether the table still fills, and a run
+	 * whose lock an operator took away fills it no further; why the broadcast ended is the operator's
+	 * business, not the dashboard's.
 	 */
 	static BroadcastStatus of(BroadcastPhase phase) {
 		return switch (phase) {
 			case IDLE -> throw new IllegalArgumentException("IDLE is answered by triggering the broadcast, not by a status");
 			case RUNNING -> BroadcastStatus.LIVE;
 			case FINISHED -> BroadcastStatus.FINISHED;
-			case CANCELLED -> BroadcastStatus.STOPPED;
+			case CANCELLED, RELEASED -> BroadcastStatus.STOPPED;
 			case FAILED -> BroadcastStatus.FAILED;
 		};
 	}

@@ -33,9 +33,11 @@ stays complete.
 
 ### 2. Check the current docs before analysis or implementation
 
-This stack is newer than any model's memory: Java 25, Spring Boot 4.0.6, Jackson 3
-(`tools.jackson.*`), Kafka 4.3. Package names, starter names and defaults moved between the last
-major versions, so recall is unreliable here.
+This stack is newer than any model's memory: Java 25, Spring Boot 4.1.1, Jackson 3.1.5
+(`tools.jackson.*`), kafka-clients 4.2.1. Package names, starter names and defaults moved between
+the last major versions, so recall is unreliable here. Boot 4.1 also moved classes between
+artifacts - `WebMvcAutoConfiguration` now lives in `spring-boot-webmvc`, not in
+`spring-boot-autoconfigure` - so read the jar you actually resolve, not the one you remember.
 
 Before you assert how a Java, Spring, Kafka or Jackson API behaves, read the current documentation
 (WebSearch / WebFetch on the official site, or the source in the local Maven repository). Name the
@@ -55,7 +57,7 @@ downloaded once into a local archive, then *replayed* as if live through Kafka i
 processor and a browser dashboard. Everything is driven from the archive — there is no live data
 source.
 
-Maven multi-module, Java 25, Spring Boot 4.0.6. Modules today: `common`, `loader`, `replay`,
+Maven multi-module, Java 25, Spring Boot 4.1.1. Modules today: `common`, `loader`, `replay`,
 `serving`, plus `frontend` (Vite + React, not a Maven module). `processor` is designed but not yet
 created.
 
@@ -172,6 +174,29 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
 
 - `Orchestrator.start(sessionKey)` takes the key as an argument (not from config) because phase 3
   triggers it over REST. One broadcast per session, enforced by a `ConcurrentHashMap` future lock.
+- The key is validated against the archive index **before** the lock is taken, never after. A key
+  the index does not carry answers `NOT_FOUND` (`404`) and locks nothing; taking the lock first
+  would leave one FAILED entry per key that reached the port, each refusing the session it names.
+  The lock becomes a distributed one later, and this order travels with it.
+- `stop()` answers `STOPPED` only while the lock still holds the run it stopped; otherwise
+  `SUPERSEDED` (`409`). Between the map read and the answer, the run can end by itself and a second
+  start can take its place, and `STOPPED` would then call an on-air session free. The entry is
+  compared, never removed - it outlives the run, and a reader that saw an empty lock would read the
+  session as never played and start it again.
+- Every record leaves through `Orchestrator.emit`, which reads the run's own cancellation flag. The
+  interrupt flag cannot carry this: `LocalBlobStore` opens blobs with `Files.newInputStream`, which
+  is uninterruptible on this platform, so a thread stalled in a read comes back holding a record and
+  sends it long after the stop was answered; `drainSink` clears the flag; and a second `cancel`
+  delivers no interrupt. The flag on the `Broadcast` is set once and never cleared. The check is
+  before the send, so a thread already inside the sink finishes that one record; every record after
+  it is refused.
+- `DELETE /replay/{key}/lock` is the operator's force release for a run that answered `504`. It is
+  the only path that frees the lock without the broadcast thread, and nothing calls it
+  automatically. It marks the entry `RELEASED` rather than removing it: `RELEASED` is not `RUNNING`,
+  so the session starts again, and the entry still says the session was played — an empty lock reads
+  as never played, and serving starts a broadcast on that reading. The released run is unreachable,
+  not gone: it sends at most the record already in the sink, but it still holds a thread and shares
+  the sink with whatever starts next.
 - Memory is O(streams), not O(records): `StreamReader` holds only the current head record, and
   `KWayMerger`'s heap holds sources (bookmarks), never data. Keep it that way — `car_data` is
   hundreds of MB.
