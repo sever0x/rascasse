@@ -228,7 +228,7 @@ class OrchestratorTest {
 		Instant stuckRun = orchestrator.state(SESSION).runId();
 
 		assertThat(orchestrator.forceRelease(SESSION)).isEqualTo(Orchestrator.ReleaseResult.RELEASED);
-		assertThat(orchestrator.state(SESSION).phase()).isEqualTo(BroadcastPhase.IDLE);
+		assertThat(orchestrator.state(SESSION).phase()).isEqualTo(BroadcastPhase.RELEASED);
 		assertThat(orchestrator.start(SESSION)).isEqualTo(Orchestrator.StartResult.STARTED);
 		Instant newRun = orchestrator.state(SESSION).runId();
 		await().atMost(Duration.ofSeconds(5))
@@ -239,6 +239,47 @@ class OrchestratorTest {
 		await().during(Duration.ofMillis(300))
 				.atMost(Duration.ofSeconds(2))
 				.until(() -> sink.events.stream().noneMatch(event -> stuckRun.equals(event.runId())));
+	}
+
+	/**
+	 * The release frees the session and leaves the run in the report. An empty lock reads as "never
+	 * played" - serving starts a broadcast on exactly that - so a release that removed the entry would
+	 * answer the operator with a run nobody asked for, sharing the sink with the one just released.
+	 */
+	@Test
+	void aReleasedRunStaysInTheReportSoNoReaderTakesTheSessionForNeverPlayed() throws Exception {
+		Stall stall = new Stall();
+		when(jsonReader.readLines(anyString())).thenAnswer(invocation -> stallingLines(stall));
+
+		orchestrator.start(SESSION);
+		stall.awaitEntered();
+		assertThat(orchestrator.forceRelease(SESSION)).isEqualTo(Orchestrator.ReleaseResult.RELEASED);
+
+		BroadcastState state = orchestrator.state(SESSION);
+		assertThat(state.phase()).isEqualTo(BroadcastPhase.RELEASED);
+		assertThat(state.running()).isFalse();
+		assertThat(state.finishedAt()).isNotNull();
+		assertThat(sessionLock()).isNotEmpty();
+		// Released once. The second call has no lock to take away, and the phase of the first stands.
+		assertThat(orchestrator.forceRelease(SESSION)).isEqualTo(Orchestrator.ReleaseResult.NOT_RUNNING);
+
+		stall.release();
+	}
+
+	/**
+	 * The release wakes the run it let go. A broadcast between two records sleeps the gap out - an
+	 * hour of timeline at 1x - and a thread nobody can reach any more would hold a pool thread for all
+	 * of it. The drain is what says the thread came back.
+	 */
+	@Test
+	void aReleasedRunIsWokenOutOfItsPacingSleep() {
+		orchestrator.start(SESSION);
+		awaitFirstRecord();
+
+		assertThat(orchestrator.forceRelease(SESSION)).isEqualTo(Orchestrator.ReleaseResult.RELEASED);
+
+		await().atMost(Duration.ofSeconds(5)).until(() -> sink.flushes > 0);
+		assertThat(orchestrator.state(SESSION).phase()).isEqualTo(BroadcastPhase.RELEASED);
 	}
 
 	/**

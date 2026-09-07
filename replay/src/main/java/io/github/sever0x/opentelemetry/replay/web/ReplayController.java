@@ -75,11 +75,14 @@ public class ReplayController {
 	 * not know it exists.
 	 *
 	 * <p>It is the unsafe half of the pair, and it is separate from {@code DELETE /replay/{key}} for
-	 * that reason: the stuck run is not gone, only unreachable. It sends nothing more, but it still
-	 * holds a thread and shares the sink with whatever starts next.
+	 * that reason: the stuck run is not gone, only unreachable. It sends at most the record it had
+	 * already handed to the sink, but it still holds a thread and shares the sink with whatever starts
+	 * next.
 	 *
 	 * <p>{@code 200} once released, {@code 404} if no run of the session holds the lock - which is
-	 * also the answer when a newer run took it while this call was reading.
+	 * also the answer when the run ended by itself, or a newer one took the lock, while this call was
+	 * reading. The body of the {@code 200} carries the released run under the phase {@code released};
+	 * the session reads as played, not as never broadcast, so no reader starts it again on its own.
 	 */
 	@DeleteMapping("/replay/{sessionKey}/lock")
 	public ResponseEntity<BroadcastState> release(@PathVariable long sessionKey) {

@@ -38,6 +38,15 @@ class BroadcastStateParsingTest {
 		assertThat(mapper.readValue(body, BroadcastState.class).phase()).isEqualTo(BroadcastPhase.IDLE);
 	}
 
+	/** The phase replay leaves behind when an operator frees the lock of a run that would not stop. */
+	@Test
+	void readsARunWhoseLockWasReleasedByHand() {
+		String body = """
+				{"phase":"released","runId":"2026-09-06T09:00:00Z","finishedAt":"2026-09-06T09:05:00Z","running":false}""";
+
+		assertThat(mapper.readValue(body, BroadcastState.class).phase()).isEqualTo(BroadcastPhase.RELEASED);
+	}
+
 	/** A phase this build does not know must not read as idle, which would start a broadcast. */
 	@Test
 	void refusesAPhaseItDoesNotKnow() {

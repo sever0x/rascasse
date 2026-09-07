@@ -187,11 +187,16 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   interrupt flag cannot carry this: `LocalBlobStore` opens blobs with `Files.newInputStream`, which
   is uninterruptible on this platform, so a thread stalled in a read comes back holding a record and
   sends it long after the stop was answered; `drainSink` clears the flag; and a second `cancel`
-  delivers no interrupt. The flag on the `Broadcast` is set once and never cleared.
+  delivers no interrupt. The flag on the `Broadcast` is set once and never cleared. The check is
+  before the send, so a thread already inside the sink finishes that one record; every record after
+  it is refused.
 - `DELETE /replay/{key}/lock` is the operator's force release for a run that answered `504`. It is
   the only path that frees the lock without the broadcast thread, and nothing calls it
-  automatically. The released run is unreachable, not gone: it sends nothing more, but it still
-  holds a thread and shares the sink with whatever starts next.
+  automatically. It marks the entry `RELEASED` rather than removing it: `RELEASED` is not `RUNNING`,
+  so the session starts again, and the entry still says the session was played — an empty lock reads
+  as never played, and serving starts a broadcast on that reading. The released run is unreachable,
+  not gone: it sends at most the record already in the sink, but it still holds a thread and shares
+  the sink with whatever starts next.
 - Memory is O(streams), not O(records): `StreamReader` holds only the current head record, and
   `KWayMerger`'s heap holds sources (bookmarks), never data. Keep it that way — `car_data` is
   hundreds of MB.

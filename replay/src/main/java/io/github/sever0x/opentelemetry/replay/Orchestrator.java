@@ -227,25 +227,37 @@ public class Orchestrator {
 	 * session is refused until the process restarts.
 	 *
 	 * <p>The released run is marked cancelled first, and every record leaves through {@link #emit}, so
-	 * a thread that comes back from its read after the release emits nothing. What it still does is
-	 * drain the shared sink and count itself out against an entry nobody holds.
+	 * a thread that comes back from its read after the release sends at most the record it had already
+	 * handed to the sink. What it still does is drain the shared sink.
 	 *
-	 * <p>The entry is removed by value. Removing by key alone would drop the entry a concurrent start
-	 * had just put there and orphan a live broadcast - the failure this is meant to end.
+	 * <p>The entry is marked RELEASED, not removed. RELEASED is not RUNNING, so the session is free to
+	 * start, and the entry still names the run that was let go. An empty lock instead reads as "never
+	 * played", and serving starts a broadcast on exactly that reading - so removing the entry would
+	 * answer the operator's release with a run nobody asked for, sharing the sink with the one just
+	 * released.
+	 *
+	 * <p>The phase is flipped under the lock of the run, so a run that ended by itself between the map
+	 * read and here keeps its own outcome and this answers NOT_RUNNING. That also covers the newer run
+	 * a concurrent start may have put in the map: it is a different object, and this one is no longer
+	 * RUNNING.
 	 */
 	public ReleaseResult forceRelease(long sessionKey) {
-		String key = String.valueOf(sessionKey);
-		Broadcast broadcast = sessionLock.get(key);
-		if (broadcast == null || broadcast.phase != BroadcastPhase.RUNNING) {
+		Broadcast broadcast = sessionLock.get(String.valueOf(sessionKey));
+		if (broadcast == null) {
 			return ReleaseResult.NOT_RUNNING;
 		}
+		// Before the phase, so the flag is already set the moment the session becomes startable: a
+		// thread coming back from its read must not send alongside the run that replaces it.
 		broadcast.cancelled = true;
-		if (!sessionLock.remove(key, broadcast)) {
-			LOG.warn("Session {} was restarted while its lock was being released; the newer run keeps the lock", sessionKey);
+		if (!broadcast.release()) {
+			LOG.warn("Session {} holds no running broadcast to release; the run ended by itself or a newer one holds the lock", sessionKey);
 			return ReleaseResult.NOT_RUNNING;
 		}
+		// A read of the archive answers no interrupt, but a run merely asleep between two records
+		// does, and that sleep is the whole gap in the timeline - minutes of it at 1x.
+		broadcast.task.cancel(true);
 		LOG.warn("Released the lock of session {} by hand (run {}). The thread of that run may still hold a read of the archive; "
-				+ "it will send nothing more, but it shares the sink with whatever starts next", sessionKey, broadcast.runId);
+				+ "it shares the sink with whatever starts next", sessionKey, broadcast.runId);
 		return ReleaseResult.RELEASED;
 	}
 
@@ -415,7 +427,11 @@ public class Orchestrator {
 
 	/**
 	 * The one way a record leaves a broadcast. Both send sites go through it, so a run that was stopped
-	 * sends nothing more, whatever its thread was blocked in when the stop arrived.
+	 * sends no further record, whatever its thread was blocked in when the stop arrived.
+	 *
+	 * <p>The flag is read before the send and not inside it, so a thread already handing a record to
+	 * the sink - a Kafka producer with a full buffer blocks there - finishes that one record after the
+	 * stop was answered. Every record after it is refused.
 	 *
 	 * <p>The interrupt flag cannot carry this on its own. A read of the archive is uninterruptible
 	 * here, so a thread stalled in one comes back holding a record it has already taken off the merge
@@ -473,9 +489,9 @@ public class Orchestrator {
 	}
 
 	/**
-	 * One broadcast of one session. The phase is set when the run is submitted and cleared only by the
-	 * thread of the run, so "on air" answers the real state of that thread rather than the bookkeeping
-	 * of its task.
+	 * One broadcast of one session. The phase is set when the run is submitted and cleared by the
+	 * thread of the run - or, for a run that no longer answers, by {@link #forceRelease} - so "on air"
+	 * answers the real state of that thread rather than the bookkeeping of its task.
 	 */
 	private static final class Broadcast {
 
@@ -504,7 +520,8 @@ public class Orchestrator {
 
 		/**
 		 * Records how the broadcast ended, once. The guard makes a second call a no-op, which is what
-		 * lets {@code stop} close out a task the pool never started without racing the pool.
+		 * lets {@code stop} close out a task the pool never started without racing the pool, and what
+		 * keeps a released run from overwriting the phase the operator's release left behind.
 		 */
 		private synchronized void finish(BroadcastPhase outcome) {
 			if (phase != BroadcastPhase.RUNNING) {
@@ -513,6 +530,26 @@ public class Orchestrator {
 			finishedAt = Instant.now();
 			phase = outcome;
 			finished.countDown();
+		}
+
+		/**
+		 * Takes the session away from this run, once. {@code finishedAt} is then the moment the lock
+		 * was let go, which is the last thing anyone knows about the run.
+		 *
+		 * <p>The latch stays shut on purpose. The run may still be alive, and a stop waiting on it must
+		 * not be told the thread is gone and the sink drained; it waits out its grace period and
+		 * answers TIMED_OUT, which is what really happened.
+		 *
+		 * @return {@code false} if this run no longer holds the session - it ended by itself, or the
+		 *         lock was released already
+		 */
+		private synchronized boolean release() {
+			if (phase != BroadcastPhase.RUNNING) {
+				return false;
+			}
+			finishedAt = Instant.now();
+			phase = BroadcastPhase.RELEASED;
+			return true;
 		}
 
 		private BroadcastState snapshot() {
