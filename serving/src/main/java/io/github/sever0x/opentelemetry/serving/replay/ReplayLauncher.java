@@ -171,11 +171,6 @@ public class ReplayLauncher {
 		}
 	}
 
-	/** Whether replay currently has this session on air. */
-	public Optional<Boolean> isRunning(long sessionKey) {
-		return state(sessionKey).map(state -> state.phase() == BroadcastPhase.RUNNING);
-	}
-
 	private void cache(long sessionKey, @Nullable BroadcastState state) {
 		stateCache.put(sessionKey, new CachedState(state, Instant.now().plus(STATE_TTL)));
 	}
