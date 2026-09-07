@@ -1,14 +1,24 @@
 package io.github.sever0x.opentelemetry.data.loader;
 
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
 
+@Validated
 @ConfigurationProperties(prefix = "ingestion")
 public class IngestionProperties {
 
+	// No default on purpose: a silent one would write the archive into the wrong bucket.
+	@NotBlank
 	private String bucket;
 
+	/** Span of one OpenF1 request window. Zero would make the loader ask for an empty range forever. */
+	@Min(1)
 	private int windowDurationMinutes;
 
+	/** Span of one part file, and the resume granularity. Zero would give a part per window. */
+	@Min(1)
 	private int partDurationMinutes;
 
 	/**
