@@ -1,20 +1,52 @@
 import {useEffect, useState} from 'react';
 
-/** Sessions come from the archive index, so the list is there before any broadcast has run. */
+/**
+ * Sessions come from the archive index, so the list is there before any broadcast has run.
+ *
+ * The effect checks `response.ok` because a failed GET still answers with a body that parses.
+ * Spring's default error body is a JSON object, so `response.json()` succeeds and `.catch` never
+ * runs; without the status check the object would reach the state and the render below would throw
+ * on `.map`. The `Array.isArray` guard is the second half of the same protection: whatever lands in
+ * the state, the render produces a select and not an exception.
+ *
+ * The `cancelled` flag drops an answer that arrives after the cleanup. `StrictMode` fires the
+ * effect twice in dev, so the flag also keeps the first run from writing state after its teardown.
+ */
 export default function SessionPicker({sessionKey, onChange}) {
 	const [sessions, setSessions] = useState([]);
 
 	useEffect(() => {
-		fetch('/api/sessions')
-			.then(response => response.json())
-			.then(setSessions)
-			.catch(() => setSessions([]));
+		let cancelled = false;
+
+		const load = async () => {
+			try {
+				const response = await fetch('/api/sessions');
+				if (!response.ok) {
+					throw new Error(`HTTP ${response.status}`);
+				}
+				const body = await response.json();
+				if (!cancelled) {
+					setSessions(body);
+				}
+			} catch {
+				if (!cancelled) {
+					setSessions([]);
+				}
+			}
+		};
+
+		load();
+		return () => {
+			cancelled = true;
+		};
 	}, []);
+
+	const options = Array.isArray(sessions) ? sessions : [];
 
 	return (
 		<select value={sessionKey ?? ''} onChange={event => onChange(Number(event.target.value) || null)}>
 			<option value="">Select a session</option>
-			{sessions.map(session => (
+			{options.map(session => (
 				<option key={session.sessionKey} value={session.sessionKey}>
 					{session.year} {session.country} - {session.sessionName}
 				</option>
