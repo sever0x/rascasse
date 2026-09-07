@@ -15,7 +15,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 /** The read plane's whole public surface. */
@@ -105,12 +104,6 @@ public class LeaderboardController {
 					.body(new LeaderboardResponse(BroadcastStatus.UNAVAILABLE, List.of()));
 		}
 		return ResponseEntity.accepted().body(new LeaderboardResponse(BroadcastStatus.STARTING, List.of()));
-	}
-
-	/** Kept for curl. The frontend does not need it - the leaderboard envelope carries the same answer. */
-	@GetMapping("/{sessionKey}/status")
-	public Map<String, Boolean> status(@PathVariable long sessionKey) {
-		return Map.of("running", replayLauncher.isRunning(sessionKey).orElse(false));
 	}
 
 	/**
