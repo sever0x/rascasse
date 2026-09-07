@@ -37,10 +37,20 @@ public class RateLimitedApiClient {
 	private static final Duration MAX_RETRY_BACKOFF = Duration.ofSeconds(60);
 	private static final int MAX_RETRIES = 5;
 
-	private final RestTemplate restTemplate = new RestTemplate();
+	private final RestTemplate restTemplate;
 
 	/** Timestamps of the requests sent within the last window, oldest first. */
 	private final Deque<Instant> recentRequests = new ArrayDeque<>(MAX_REQUESTS_PER_WINDOW);
+
+	/** Builds its own {@link RestTemplate}; this is the only place in the loader that speaks HTTP. */
+	public RateLimitedApiClient() {
+		this(new RestTemplate());
+	}
+
+	/** Takes the {@link RestTemplate} to send with, so a caller can bind one to a stub server. */
+	RateLimitedApiClient(RestTemplate restTemplate) {
+		this.restTemplate = restTemplate;
+	}
 
 	public synchronized <T> T get(String url, ParameterizedTypeReference<T> responseType) {
 		Duration backoff = INITIAL_RETRY_BACKOFF;
