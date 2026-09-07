@@ -1,5 +1,6 @@
 package io.github.sever0x.opentelemetry.replay;
 
+import io.github.sever0x.opentelemetry.data.storage.index.SessionIndexReader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.replay.merge.InMemoryTape;
@@ -61,19 +62,28 @@ public class Orchestrator {
 	private final EventSink eventSink;
 	private final ReplayProperties replayProperties;
 	private final StintTimeResolver stintTimeResolver;
+	private final SessionIndexReader sessionIndexReader;
 
-	public Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver) {
+	public Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader) {
 		this.manifestReader = manifestReader;
 		this.jsonReader = jsonReader;
 		this.eventSink = eventSink;
 		this.replayProperties = replayProperties;
 		this.stintTimeResolver = stintTimeResolver;
+		this.sessionIndexReader = sessionIndexReader;
 	}
 
-	/** What {@link #start} did, so the REST layer can answer 202 or 409 instead of always 202. */
+	/** What {@link #start} did, so the REST layer can answer 202, 409 or 404 instead of always 202. */
 	public enum StartResult {
+
+		/** The run is submitted and the session is locked to it. */
 		STARTED,
-		ALREADY_RUNNING
+
+		/** This session is already on air; the running broadcast is untouched. */
+		ALREADY_RUNNING,
+
+		/** The archive index carries no such session, so nothing was started and nothing locked. */
+		NOT_FOUND
 	}
 
 	/** What {@link #stop} did. */
@@ -86,12 +96,26 @@ public class Orchestrator {
 		NOT_RUNNING,
 
 		/** The broadcast did not unwind within the grace period; it may still be producing. */
-		TIMED_OUT
+		TIMED_OUT,
+
+		/**
+		 * The run this call stopped is over, but a newer run of the same session took the lock while
+		 * this call was waiting. The session is not free, and the caller must not treat it as stopped.
+		 */
+		SUPERSEDED
 	}
 
 	/**
 	 * Starts the broadcast for {@code sessionKey} on a background thread and returns immediately. One
 	 * broadcast per session: a second call while the first is still running is refused.
+	 *
+	 * <p>The key is checked against the archive first and the lock is taken second, never the other
+	 * way round. A key the archive cannot resolve would otherwise hold the lock of that session for
+	 * the life of the process: the manifest read fails on the background thread, the phase becomes
+	 * FAILED, and only a run of that same session clears it - which is the thing that can no longer
+	 * start. The check costs one read of the index blob, and only on the path that starts a run. An
+	 * entry not marked complete is still accepted: the loader writes the manifest before the ingest
+	 * is over, and playing the part that is there is the caller's decision.
 	 *
 	 * <p>The identity of the run is its wall-clock start, taken here. It is stamped on every
 	 * {@link RawEvent} of the run so a reader can order two runs of one session against each other.
@@ -99,6 +123,12 @@ public class Orchestrator {
 	 * the setup between the two calls is not charged against the timeline.
 	 */
 	public StartResult start(long sessionKey) {
+		if (sessionIndexReader.findSession(replayProperties.getBucket(), sessionKey).isEmpty()) {
+			LOG.warn("Refused to broadcast session {}: the archive index of bucket {} carries no such session",
+					sessionKey, replayProperties.getBucket());
+			return StartResult.NOT_FOUND;
+		}
+
 		AtomicReference<StartResult> result = new AtomicReference<>();
 
 		sessionLock.compute(String.valueOf(sessionKey), (key, existing) -> {
@@ -128,16 +158,22 @@ public class Orchestrator {
 	 * producing - further along the timeline, and no longer reachable through the map to be cancelled
 	 * a second time. So the broadcast counts itself out on its own thread, after draining the sink,
 	 * and this waits for that.
+	 *
+	 * <p>The lock is read once, at the top, and the answer describes that entry and no other. Between
+	 * the read and the answer the run can end by itself and a second start can put a newer run in its
+	 * place, and STOPPED would then say "the session is free" about a session that is on air. So the
+	 * answer is given only if the lock still holds the same run; otherwise it is SUPERSEDED.
 	 */
 	public StopResult stop(long sessionKey) {
-		Broadcast broadcast = sessionLock.get(String.valueOf(sessionKey));
+		String key = String.valueOf(sessionKey);
+		Broadcast broadcast = sessionLock.get(key);
 		if (broadcast == null || broadcast.phase != BroadcastPhase.RUNNING) {
 			return StopResult.NOT_RUNNING;
 		}
 		broadcast.task.cancel(true);
 		try {
 			if (broadcast.finished.await(SHUTDOWN_GRACE.toSeconds(), TimeUnit.SECONDS)) {
-				return StopResult.STOPPED;
+				return stopped(sessionKey, key, broadcast);
 			}
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -147,10 +183,26 @@ public class Orchestrator {
 		// close it here. Safe only after the grace period, by which time the flag has long settled.
 		if (broadcast.task.isCancelled() && !broadcast.started) {
 			broadcast.finish(BroadcastPhase.CANCELLED);
-			return StopResult.STOPPED;
+			return stopped(sessionKey, key, broadcast);
 		}
 		LOG.warn("Session {} did not stop within {}s; it may still be producing", sessionKey, SHUTDOWN_GRACE.toSeconds());
 		return StopResult.TIMED_OUT;
+	}
+
+	/**
+	 * Says STOPPED only while the lock still holds the run this call stopped. Two runs of one session
+	 * are never the same object, so the reference answers it.
+	 *
+	 * <p>The entry is compared, not removed. It outlives the run on purpose: the phase and the
+	 * finishing time it carries are the only record that this session was ever played, and a reader
+	 * that saw an empty lock instead would read the session as never played and start it again.
+	 */
+	private StopResult stopped(long sessionKey, String key, Broadcast broadcast) {
+		if (sessionLock.get(key) == broadcast) {
+			return StopResult.STOPPED;
+		}
+		LOG.warn("Session {} was restarted while its stop was waiting; the session is on air again and is not free", sessionKey);
+		return StopResult.SUPERSEDED;
 	}
 
 	/**

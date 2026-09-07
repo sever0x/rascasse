@@ -1,5 +1,7 @@
 package io.github.sever0x.opentelemetry.replay;
 
+import io.github.sever0x.opentelemetry.data.storage.index.SessionIndex;
+import io.github.sever0x.opentelemetry.data.storage.index.SessionIndexReader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.replay.messaging.EventSink;
@@ -16,15 +18,19 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -37,6 +43,8 @@ class OrchestratorTest {
 
 	private static final long SESSION = 9094;
 
+	private static final String BUCKET = "test-bucket";
+
 	private static final Instant SESSION_START = Instant.parse("2023-05-28T13:00:00Z");
 
 	/** The first record, then a gap of an hour at 1x - so the broadcast is asleep when we stop it. */
@@ -48,6 +56,7 @@ class OrchestratorTest {
 	private final ManifestReader manifestReader = mock(ManifestReader.class);
 	private final JsonReader jsonReader = mock(JsonReader.class);
 	private final ReplayProperties replayProperties = mock(ReplayProperties.class);
+	private final SessionIndexReader sessionIndexReader = mock(SessionIndexReader.class);
 	private final RecordingSink sink = new RecordingSink();
 
 	private Orchestrator orchestrator;
@@ -55,12 +64,15 @@ class OrchestratorTest {
 	@BeforeEach
 	void setUp() throws IOException {
 		when(replayProperties.getSpeed()).thenReturn(1);
+		when(replayProperties.getBucket()).thenReturn(BUCKET);
+		when(sessionIndexReader.findSession(anyString(), anyLong())).thenReturn(Optional.empty());
+		when(sessionIndexReader.findSession(BUCKET, SESSION)).thenReturn(Optional.of(indexEntry()));
 		when(manifestReader.readForSession(SESSION)).thenReturn(new ResolvedManifest(
 				SESSION, SESSION_START, List.of(new ResolvedStream(StreamType.POSITION, List.of("position.jsonl.gz")))));
 		// A fresh stream per call: the broadcast reads it once and closes it, and a restart reads it
 		// again.
 		when(jsonReader.readLines(anyString())).thenAnswer(invocation -> lines());
-		orchestrator = new Orchestrator(manifestReader, jsonReader, sink, replayProperties, new StintTimeResolver(jsonReader));
+		orchestrator = new Orchestrator(manifestReader, jsonReader, sink, replayProperties, new StintTimeResolver(jsonReader), sessionIndexReader);
 	}
 
 	@AfterEach
@@ -81,6 +93,21 @@ class OrchestratorTest {
 
 		assertThat(orchestrator.start(SESSION)).isEqualTo(Orchestrator.StartResult.ALREADY_RUNNING);
 		assertThat(orchestrator.isRunning(SESSION)).isTrue();
+	}
+
+	/**
+	 * The key is checked before the lock is taken, so a key the archive does not carry leaves nothing
+	 * behind. Taking the lock first would leave one entry per key that reached the port, each stuck in
+	 * FAILED, and each refusing the session it names for the life of the process.
+	 */
+	@Test
+	void refusesAKeyTheArchiveDoesNotCarryAndLocksNothingForIt() throws Exception {
+		for (long key = 1_000_000; key < 1_000_050; key++) {
+			assertThat(orchestrator.start(key)).isEqualTo(Orchestrator.StartResult.NOT_FOUND);
+		}
+
+		assertThat(sessionLock()).isEmpty();
+		assertThat(orchestrator.state(1_000_001).phase()).isEqualTo(BroadcastPhase.IDLE);
 	}
 
 	/**
@@ -114,7 +141,7 @@ class OrchestratorTest {
 	@Test
 	void stopsABroadcastThatIsBehindTheWallClockAndNeverSleeps() throws IOException {
 		SlowSink slowSink = new SlowSink();
-		orchestrator = new Orchestrator(manifestReader, jsonReader, slowSink, replayProperties, new StintTimeResolver(jsonReader));
+		orchestrator = new Orchestrator(manifestReader, jsonReader, slowSink, replayProperties, new StintTimeResolver(jsonReader), sessionIndexReader);
 		// One millisecond of timeline per record against five of sink: 4000 records are 20s of work at
 		// 1x, twice the grace period, so a stop that is not seen at once cannot answer in time.
 		when(jsonReader.readLines(anyString())).thenAnswer(invocation -> denseLines(4000));
@@ -170,6 +197,19 @@ class OrchestratorTest {
 		await().atMost(Duration.ofSeconds(5))
 				.until(() -> orchestrator.state(SESSION).phase() == BroadcastPhase.FINISHED);
 		assertThat(sink.events).hasSize(2);
+	}
+
+	/** The lock itself, because "nothing was locked" is the property under test and has no getter. */
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> sessionLock() throws Exception {
+		Field field = Orchestrator.class.getDeclaredField("sessionLock");
+		field.setAccessible(true);
+		return (Map<String, Object>) field.get(orchestrator);
+	}
+
+	private static SessionIndex.Entry indexEntry() {
+		return new SessionIndex.Entry(SESSION, 1210, 2023, "Monaco", "Monte Carlo", "Monaco Grand Prix",
+				"Race", "Race", SESSION_START.toString(), null, "year=2023/meeting=1210/session=9094_race", true);
 	}
 
 	private void awaitFirstRecord() {
