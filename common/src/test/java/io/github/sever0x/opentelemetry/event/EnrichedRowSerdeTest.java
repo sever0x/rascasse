@@ -1,6 +1,7 @@
 package io.github.sever0x.opentelemetry.event;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -8,6 +9,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** The row's wire shape: the field names and order the contract fixes, and {@code Instant} as text. */
 class EnrichedRowSerdeTest {
@@ -61,5 +63,28 @@ class EnrichedRowSerdeTest {
 		assertThat(json.get("runId").asString()).isEqualTo(RUN_ID.toString());
 		assertThat(json.get("eventTime").isString()).isTrue();
 		assertThat(json.get("eventTime").asString()).isEqualTo(EVENT_TIME.toString());
+	}
+
+	@Test
+	void constructorRejectsANullRunIdOrEventTime() {
+		assertThatThrownBy(() -> new EnrichedRow(9094, 44, null, 1, EVENT_TIME,
+				null, null, null, null, null, null, null, null, null, null, null))
+				.isInstanceOf(NullPointerException.class)
+				.hasMessageContaining("runId");
+
+		assertThatThrownBy(() -> new EnrichedRow(9094, 44, RUN_ID, 1, null,
+				null, null, null, null, null, null, null, null, null, null, null))
+				.isInstanceOf(NullPointerException.class)
+				.hasMessageContaining("eventTime");
+	}
+
+	@Test
+	void deserializationFailsWithoutRunId() {
+		String json = """
+				{"sessionKey":9094,"driverNumber":44,"version":1,
+				"eventTime":"2023-05-28T13:00:05.500Z"}""";
+
+		assertThatThrownBy(() -> mapper.readValue(json, EnrichedRow.class))
+				.isInstanceOf(DatabindException.class);
 	}
 }
