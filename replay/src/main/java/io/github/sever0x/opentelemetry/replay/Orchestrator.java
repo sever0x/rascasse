@@ -24,6 +24,7 @@ import tools.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -148,7 +149,8 @@ public class Orchestrator {
 				result.set(StartResult.ALREADY_RUNNING);
 				return existing;
 			}
-			Broadcast broadcast = new Broadcast(Instant.now());
+			Instant previousRunId = existing == null ? null : existing.runId;
+			Broadcast broadcast = new Broadcast(nextRunId(Instant.now(), previousRunId));
 			// Assigned before compute returns, so the map can never hand another thread a Broadcast
 			// whose task is still null.
 			broadcast.task = executorService.submit(() -> run(sessionKey, broadcast));
@@ -157,6 +159,24 @@ public class Orchestrator {
 		});
 
 		return result.get();
+	}
+
+	/**
+	 * The id of the next run of a session: the wall clock, but never equal to or older than the run
+	 * before it.
+	 *
+	 * <p>{@code now} is truncated to milliseconds because that is the unit a reader compares runs in.
+	 * Two starts landing in the same millisecond, or a clock stepped backwards between them, would
+	 * otherwise mint the same id twice or a falling one; either lets the older run's records pass as
+	 * belonging to the newer one. Truncated {@code now} is used whenever it is strictly newer than
+	 * {@code previous}; otherwise the id is {@code previous} plus one millisecond.
+	 */
+	static Instant nextRunId(Instant now, @Nullable Instant previous) {
+		Instant truncated = now.truncatedTo(ChronoUnit.MILLIS);
+		if (previous == null || truncated.isAfter(previous)) {
+			return truncated;
+		}
+		return previous.plusMillis(1);
 	}
 
 	/**
