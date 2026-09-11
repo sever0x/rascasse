@@ -129,10 +129,11 @@ public class Orchestrator {
 	 * entry not marked complete is still accepted: the loader writes the manifest before the ingest
 	 * is over, and playing the part that is there is the caller's decision.
 	 *
-	 * <p>The identity of the run is its wall-clock start, taken here. It is stamped on every
-	 * {@link RawEvent} of the run so a reader can order two runs of one session against each other.
-	 * It is only an identity: {@link #replay} takes its own pacing anchor with the first record, so
-	 * the setup between the two calls is not charged against the timeline.
+	 * <p>The identity of the run is minted here by {@link #nextRunId} from the wall clock and the
+	 * previous run of the same session. It is stamped on every {@link RawEvent} of the run so a
+	 * reader can order two runs of one session against each other. It is only an identity:
+	 * {@link #replay} takes its own pacing anchor with the first record, so the setup between the two
+	 * calls is not charged against the timeline.
 	 */
 	public StartResult start(long sessionKey) {
 		if (sessionIndexReader.findSession(replayProperties.getBucket(), sessionKey).isEmpty()) {
@@ -170,6 +171,9 @@ public class Orchestrator {
 	 * otherwise mint the same id twice or a falling one; either lets the older run's records pass as
 	 * belonging to the newer one. Truncated {@code now} is used whenever it is strictly newer than
 	 * {@code previous}; otherwise the id is {@code previous} plus one millisecond.
+	 *
+	 * <p>The previous id lives in this process only; after a restart the rule starts again from the
+	 * wall clock.
 	 */
 	static Instant nextRunId(Instant now, @Nullable Instant previous) {
 		Instant truncated = now.truncatedTo(ChronoUnit.MILLIS);
@@ -515,7 +519,7 @@ public class Orchestrator {
 	 */
 	private static final class Broadcast {
 
-		/** Wall-clock start: the id of the run, stamped on every record of it. */
+		/** The id of the run, minted by {@link Orchestrator#nextRunId}; stamped on every record of it. */
 		private final Instant runId;
 
 		/** Opened by {@link #finish} once the sink has drained - what a stop request waits on. */
