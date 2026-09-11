@@ -1,10 +1,10 @@
 package io.github.sever0x.opentelemetry.event;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
-import jakarta.annotation.Nullable;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
+import java.util.Objects;
 
 /**
  * The Kafka contract for one replayed OpenF1 record
@@ -30,18 +30,21 @@ import java.time.Instant;
  * older and newer to be defined. It inherits what wall clocks are weak at: a step backwards during
  * a broadcast makes the next run look older than the one before it.
  *
- * <p>{@code null} on a record produced before this field existed. A reader must take that as the
- * oldest possible run and not as an unknown - a {@code null} reaching a comparison is how a
- * read-model wedges silently.
+ * <p>{@code runId} is never {@code null}: the compact constructor rejects it, and a record read
+ * without one fails to deserialize instead of silently comparing as the oldest possible run.
  */
 public record RawEvent(
 		long sessionKey,
-		@Nullable Instant runId,
+		Instant runId,
 		Integer driverNumber,
 		String type,
 		Instant eventTime,
 		JsonNode payload
 ) {
+
+	public RawEvent {
+		Objects.requireNonNull(runId, "runId");
+	}
 
 	/**
 	 * Builds an envelope from a raw OpenF1 record, deriving {@code driverNumber} (only for DRIVER-keyed
