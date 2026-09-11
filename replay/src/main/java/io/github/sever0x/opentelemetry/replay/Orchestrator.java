@@ -18,10 +18,12 @@ import jakarta.annotation.Nullable;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -65,14 +67,22 @@ public class Orchestrator {
 	private final ReplayProperties replayProperties;
 	private final StintTimeResolver stintTimeResolver;
 	private final SessionIndexReader sessionIndexReader;
+	private final Clock clock;
 
+	@Autowired
 	public Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader) {
+		this(manifestReader, jsonReader, eventSink, replayProperties, stintTimeResolver, sessionIndexReader, Clock.systemUTC());
+	}
+
+	/** Lets a test replace the wall clock {@link #nextRunId} reads, without touching the Spring wiring. */
+	Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader, Clock clock) {
 		this.manifestReader = manifestReader;
 		this.jsonReader = jsonReader;
 		this.eventSink = eventSink;
 		this.replayProperties = replayProperties;
 		this.stintTimeResolver = stintTimeResolver;
 		this.sessionIndexReader = sessionIndexReader;
+		this.clock = clock;
 	}
 
 	/** What {@link #start} did, so the REST layer can answer 202, 409 or 404 instead of always 202. */
@@ -151,7 +161,7 @@ public class Orchestrator {
 				return existing;
 			}
 			Instant previousRunId = existing == null ? null : existing.runId;
-			Broadcast broadcast = new Broadcast(nextRunId(Instant.now(), previousRunId));
+			Broadcast broadcast = new Broadcast(nextRunId(Instant.now(clock), previousRunId));
 			// Assigned before compute returns, so the map can never hand another thread a Broadcast
 			// whose task is still null.
 			broadcast.task = executorService.submit(() -> run(sessionKey, broadcast));

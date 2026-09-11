@@ -18,7 +18,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -105,18 +107,26 @@ class OrchestratorRunIdTest {
 		assertThat(Orchestrator.nextRunId(now, previous)).isEqualTo(previous.plusMillis(1));
 	}
 
+	/**
+	 * Proves {@code start} actually feeds {@code nextRunId} the previous run of the same session, not
+	 * just that two calls a wall clock separates land in order. The clock is fixed, so a
+	 * {@code start} that passed {@code null} as the previous id would mint the same id twice.
+	 */
 	@Test
-	void twoConsecutiveStartsOfOneSessionHaveStrictlyIncreasingRunIds() {
-		orchestrator.start(SESSION);
+	void secondStartInTheSameMillisecondGetsPreviousPlusOne() {
+		Clock fixed = Clock.fixed(Instant.parse("2026-09-11T10:00:00.123456Z"), ZoneOffset.UTC);
+		orchestrator = new Orchestrator(manifestReader, jsonReader, sink, replayProperties,
+				new StintTimeResolver(jsonReader), sessionIndexReader, fixed);
+
+		assertThat(orchestrator.start(SESSION)).isEqualTo(Orchestrator.StartResult.STARTED);
 		await().atMost(Duration.ofSeconds(5)).until(() -> orchestrator.state(SESSION).phase() == BroadcastPhase.FINISHED);
-		Instant firstRun = orchestrator.state(SESSION).runId();
+		Instant first = orchestrator.state(SESSION).runId();
 
-		orchestrator.start(SESSION);
-		await().atMost(Duration.ofSeconds(5)).until(() -> orchestrator.state(SESSION).phase() == BroadcastPhase.FINISHED
-				&& orchestrator.state(SESSION).runId().isAfter(firstRun));
-		Instant secondRun = orchestrator.state(SESSION).runId();
+		assertThat(orchestrator.start(SESSION)).isEqualTo(Orchestrator.StartResult.STARTED);
+		Instant second = orchestrator.state(SESSION).runId();
 
-		assertThat(secondRun).isAfter(firstRun);
+		assertThat(first).isEqualTo(Instant.parse("2026-09-11T10:00:00.123Z"));
+		assertThat(second).isEqualTo(first.plusMillis(1));
 	}
 
 	private static SessionIndex.Entry indexEntry() {
