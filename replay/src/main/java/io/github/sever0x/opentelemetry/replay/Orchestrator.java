@@ -18,12 +18,15 @@ import jakarta.annotation.Nullable;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -64,14 +67,22 @@ public class Orchestrator {
 	private final ReplayProperties replayProperties;
 	private final StintTimeResolver stintTimeResolver;
 	private final SessionIndexReader sessionIndexReader;
+	private final Clock clock;
 
+	@Autowired
 	public Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader) {
+		this(manifestReader, jsonReader, eventSink, replayProperties, stintTimeResolver, sessionIndexReader, Clock.systemUTC());
+	}
+
+	/** Lets a test replace the wall clock {@link #nextRunId} reads, without touching the Spring wiring. */
+	Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader, Clock clock) {
 		this.manifestReader = manifestReader;
 		this.jsonReader = jsonReader;
 		this.eventSink = eventSink;
 		this.replayProperties = replayProperties;
 		this.stintTimeResolver = stintTimeResolver;
 		this.sessionIndexReader = sessionIndexReader;
+		this.clock = clock;
 	}
 
 	/** What {@link #start} did, so the REST layer can answer 202, 409 or 404 instead of always 202. */
@@ -128,10 +139,11 @@ public class Orchestrator {
 	 * entry not marked complete is still accepted: the loader writes the manifest before the ingest
 	 * is over, and playing the part that is there is the caller's decision.
 	 *
-	 * <p>The identity of the run is its wall-clock start, taken here. It is stamped on every
-	 * {@link RawEvent} of the run so a reader can order two runs of one session against each other.
-	 * It is only an identity: {@link #replay} takes its own pacing anchor with the first record, so
-	 * the setup between the two calls is not charged against the timeline.
+	 * <p>The identity of the run is minted here by {@link #nextRunId} from the wall clock and the
+	 * previous run of the same session. It is stamped on every {@link RawEvent} of the run so a
+	 * reader can order two runs of one session against each other. It is only an identity:
+	 * {@link #replay} takes its own pacing anchor with the first record, so the setup between the two
+	 * calls is not charged against the timeline.
 	 */
 	public StartResult start(long sessionKey) {
 		if (sessionIndexReader.findSession(replayProperties.getBucket(), sessionKey).isEmpty()) {
@@ -148,7 +160,8 @@ public class Orchestrator {
 				result.set(StartResult.ALREADY_RUNNING);
 				return existing;
 			}
-			Broadcast broadcast = new Broadcast(Instant.now());
+			Instant previousRunId = existing == null ? null : existing.runId;
+			Broadcast broadcast = new Broadcast(nextRunId(Instant.now(clock), previousRunId));
 			// Assigned before compute returns, so the map can never hand another thread a Broadcast
 			// whose task is still null.
 			broadcast.task = executorService.submit(() -> run(sessionKey, broadcast));
@@ -157,6 +170,27 @@ public class Orchestrator {
 		});
 
 		return result.get();
+	}
+
+	/**
+	 * The id of the next run of a session: the wall clock, but never equal to or older than the run
+	 * before it.
+	 *
+	 * <p>{@code now} is truncated to milliseconds because that is the unit a reader compares runs in.
+	 * Two starts landing in the same millisecond, or a clock stepped backwards between them, would
+	 * otherwise mint the same id twice or a falling one; either lets the older run's records pass as
+	 * belonging to the newer one. Truncated {@code now} is used whenever it is strictly newer than
+	 * {@code previous}; otherwise the id is {@code previous} plus one millisecond.
+	 *
+	 * <p>The previous id lives in this process only; after a restart the rule starts again from the
+	 * wall clock.
+	 */
+	static Instant nextRunId(Instant now, @Nullable Instant previous) {
+		Instant truncated = now.truncatedTo(ChronoUnit.MILLIS);
+		if (previous == null || truncated.isAfter(previous)) {
+			return truncated;
+		}
+		return previous.plusMillis(1);
 	}
 
 	/**
@@ -495,7 +529,7 @@ public class Orchestrator {
 	 */
 	private static final class Broadcast {
 
-		/** Wall-clock start: the id of the run, stamped on every record of it. */
+		/** The id of the run, minted by {@link Orchestrator#nextRunId}; stamped on every record of it. */
 		private final Instant runId;
 
 		/** Opened by {@link #finish} once the sink has drained - what a stop request waits on. */
