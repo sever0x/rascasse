@@ -5,6 +5,7 @@ import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.processor.state.DriverKey;
 import io.github.sever0x.opentelemetry.processor.state.DriverState;
+import io.github.sever0x.opentelemetry.processor.state.Payloads;
 import jakarta.annotation.Nullable;
 import org.apache.kafka.streams.processor.api.Processor;
 import org.apache.kafka.streams.processor.api.ProcessorContext;
@@ -29,6 +30,11 @@ import java.util.Objects;
  * topic recovers on the next record for that driver instead of staying stale forever. A row is
  * forwarded only once a record has actually been applied at least once ({@code version > 0}); nothing
  * is forwarded for a key still on its very first, no-op record.
+ *
+ * <p>Nothing here throws on a record that deserialized but carries a field this build cannot read: an
+ * exception in a processing node is handled by {@code processing.exception.handler}, whose default
+ * kills the stream thread and stops the broadcast. An unknown stream id, a missing driver number and
+ * an unreadable position are logged and dropped instead - see {@link Payloads}.
  */
 public class EnrichProcessor implements Processor<String, RawEvent, String, EnrichedRow> {
 
@@ -49,10 +55,14 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 	@Override
 	public void process(Record<String, RawEvent> record) {
 		RawEvent event = record.value();
-		StreamType type = StreamType.byId(event.type());
+		StreamType type = streamType(event);
+		if (type == null) {
+			return;
+		}
 		Integer driverNumber = driverNumber(type, event);
 		if (driverNumber == null) {
-			LOG.warn("{} record for session {} carries no driver number, dropped", type.id(), event.sessionKey());
+			LOG.warn("{} record for session {} carries no driver number this build can read, dropped",
+					event.type(), event.sessionKey());
 			return;
 		}
 
@@ -68,10 +78,25 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 		}
 
 		DriverState updated = apply(type, state, event);
-		store.put(storeKey, updated);
+		// Only a real change is written back. The store has no cache, so every put is also a changelog
+		// record, and a stream like intervals delivers tens of thousands of records per race.
+		if (updated != state) {
+			store.put(storeKey, updated);
+		}
 
 		if (updated.version() > 0) {
 			context.forward(record.withKey(storeKey).withValue(updated.toRow(key)));
+		}
+	}
+
+	/** The stream this record belongs to, or {@code null} for an id no build knows. */
+	@Nullable
+	private static StreamType streamType(RawEvent event) {
+		try {
+			return StreamType.byId(event.type());
+		} catch (IllegalArgumentException e) {
+			LOG.warn("Record for session {} carries the unknown stream id {}, dropped", event.sessionKey(), event.type());
+			return null;
 		}
 	}
 
@@ -88,18 +113,23 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 
 	private DriverState applyRoster(DriverState state, RawEvent event) {
 		JsonNode payload = event.payload();
-		String code = text(payload, "name_acronym");
-		String fullName = text(payload, "full_name");
-		String teamName = text(payload, "team_name");
-		String teamColour = text(payload, "team_colour");
+		String code = Payloads.stringField(payload, "name_acronym");
+		String fullName = Payloads.stringField(payload, "full_name");
+		String teamName = Payloads.stringField(payload, "team_name");
+		String teamColour = Payloads.stringField(payload, "team_colour");
 
 		if (Objects.equals(state.code(), code) && Objects.equals(state.fullName(), fullName)
 				&& Objects.equals(state.teamName(), teamName) && Objects.equals(state.teamColour(), teamColour)) {
 			return state;
 		}
 
-		return new DriverState(state.runId(), state.version() + 1, event.eventTime(), code, fullName, teamName,
-				teamColour, state.position(), state.positionAnchor(), state.positionAt());
+		return state.toBuilder()
+				.changedAt(event.eventTime())
+				.code(code)
+				.fullName(fullName)
+				.teamName(teamName)
+				.teamColour(teamColour)
+				.build();
 	}
 
 	private DriverState applyPosition(DriverState state, RawEvent event) {
@@ -110,38 +140,37 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 			return state;
 		}
 
-		Integer position = intValue(event.payload(), "position");
+		Integer position = Payloads.intField(event.payload(), "position");
+		if (position == null) {
+			// The record is this driver's own and newer, so the watermark moves on; the place the
+			// viewer can already see is not overwritten with nothing.
+			LOG.warn("position record for {}:{} carries no position this build can read, only the watermark moves",
+					event.sessionKey(), event.driverNumber());
+			return state.withPositionMark(event.eventTime());
+		}
+
 		// The anchor is set once, from the first position record this run - never overwritten by a
 		// later one, however far the driver's own position has moved since.
 		Integer anchor = state.positionAnchor() != null ? state.positionAnchor() : position;
-		DriverState marked = new DriverState(state.runId(), state.version(), state.eventTime(), state.code(),
-				state.fullName(), state.teamName(), state.teamColour(), state.position(), state.positionAnchor(), event.eventTime());
+		DriverState marked = state.withPositionMark(event.eventTime());
 
 		if (Objects.equals(state.position(), position) && Objects.equals(state.positionAnchor(), anchor)) {
 			return marked;
 		}
 
-		return new DriverState(state.runId(), marked.version() + 1, event.eventTime(), marked.code(), marked.fullName(),
-				marked.teamName(), marked.teamColour(), position, anchor, event.eventTime());
+		return marked.toBuilder()
+				.changedAt(event.eventTime())
+				.position(position)
+				.positionAnchor(anchor)
+				.build();
 	}
 
 	/** {@code drivers} is SESSION-keyed, so its driver number is only in the payload; {@code position} carries it in the envelope. */
+	@Nullable
 	private static Integer driverNumber(StreamType type, RawEvent event) {
-		if (type == StreamType.DRIVERS) {
-			return intValue(event.payload(), StreamType.PartKey.DRIVER.field());
+		if (type.partitionKey() == StreamType.PartKey.DRIVER) {
+			return event.driverNumber();
 		}
-		return event.driverNumber();
-	}
-
-	@Nullable
-	private static String text(JsonNode payload, String field) {
-		JsonNode value = payload.get(field);
-		return value != null && !value.isNull() ? value.asString() : null;
-	}
-
-	@Nullable
-	private static Integer intValue(JsonNode payload, String field) {
-		JsonNode value = payload.get(field);
-		return value != null && !value.isNull() ? value.asInt() : null;
+		return Payloads.driverNumber(event);
 	}
 }

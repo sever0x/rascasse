@@ -7,6 +7,7 @@ import io.github.sever0x.opentelemetry.event.Topics;
 import io.github.sever0x.opentelemetry.processor.properties.ProcessorProperties;
 import io.github.sever0x.opentelemetry.processor.serde.ProcessorSerdes;
 import io.github.sever0x.opentelemetry.processor.state.DriverState;
+import io.github.sever0x.opentelemetry.processor.state.Payloads;
 import org.apache.kafka.common.serialization.Serde;
 import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.streams.StreamsBuilder;
@@ -47,7 +48,11 @@ public final class LeaderboardTopology {
 
 		KStream<String, RawEvent> roster = builder
 				.stream(StreamType.DRIVERS.topic(), Consumed.with(Serdes.String(), rawEventSerde))
-				.selectKey((key, event) -> String.valueOf(event.payload().get(StreamType.PartKey.DRIVER.field()).asInt()))
+				// Dropped before the re-key, not inside the processor: the key selector runs first, and
+				// a record with no readable driver number has no key to be re-partitioned under. An
+				// exception here would reach processing.exception.handler and kill the stream thread.
+				.filter((key, event) -> Payloads.driverNumber(event) != null)
+				.selectKey((key, event) -> String.valueOf(Payloads.driverNumber(event)))
 				.repartition(Repartitioned.<String, RawEvent>as("roster")
 						.withKeySerde(Serdes.String())
 						.withValueSerde(rawEventSerde)
