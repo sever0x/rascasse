@@ -13,14 +13,16 @@ import java.time.Duration;
  * Replaces the framework default, which loses records.
  *
  * <p>That default is {@code FixedBackOff(0, 9)}: ten attempts with no delay, then the record is
- * logged and its offset committed. A database restart lasting seconds burns all ten in
- * milliseconds, and a dropped position stays wrong until that driver next changes place - for a
- * driver holding station, the end of the broadcast.
+ * logged and its offset committed. A Redis outage lasting seconds burns all ten in milliseconds,
+ * and a dropped row stays wrong until that driver's next record - for a driver holding station,
+ * the end of the broadcast.
  *
  * <p>So a store failure retries with a real back off and no limit: an outage blocks the group
- * instead of losing records from it. A record this build cannot deserialize is the opposite case
- * and keeps the default treatment - {@code DeserializationException} is on the handler's fatal
- * list, so it is logged, committed and skipped rather than re-read forever.
+ * instead of losing records from it. The limit this carries: a Redis outage stalls the single
+ * listener on {@code leaderboard.enriched} entirely, since every session shares it. A record this
+ * build cannot deserialize is the opposite case and keeps the default treatment -
+ * {@code DeserializationException} is on the handler's fatal list, so it is logged, committed and
+ * skipped rather than re-read forever.
  *
  * <p>Unlimited retry does not cost the consumer its partitions: the back off sleeps once per poll
  * cycle, capped at {@link #MAX_INTERVAL}, far below the five-minute default
