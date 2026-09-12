@@ -32,7 +32,7 @@ public final class Payloads {
 			return null;
 		}
 		try {
-			return value.isNumber() ? value.asInt() : Integer.valueOf(value.asString().trim());
+			return value.isNumber() ? value.asInt() : Integer.parseInt(value.asString().trim());
 		} catch (RuntimeException e) {
 			return null;
 		}
