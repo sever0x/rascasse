@@ -33,9 +33,18 @@ class ProcessorSerdesTest {
 	@Test
 	void driverStateRoundTrips() {
 		Serde<DriverState> serde = ProcessorSerdes.driverState();
-		DriverState state = new DriverState(Instant.parse("2023-05-28T13:00:00Z"), 2,
-				Instant.parse("2023-05-28T13:00:05Z"), "HAM", "Lewis Hamilton", "Mercedes", "#27F4D2",
-				3, 5, Instant.parse("2023-05-28T13:00:05Z"));
+		Instant runId = Instant.parse("2023-05-28T13:00:00Z");
+		Instant eventTime = Instant.parse("2023-05-28T13:00:05Z");
+		// Every field filled, including the ones only the changelog ever sees: a serde that drops one
+		// of them loses state a restart cannot rebuild.
+		DriverState state = DriverState.initial(runId).toBuilder()
+				.changedAt(eventTime)
+				.code("HAM").fullName("Lewis Hamilton").teamName("Mercedes").teamColour("27F4D2")
+				.position(3).positionAnchor(5).positionAt(eventTime)
+				.gapToLeader("+1.5").intervalsAt(eventTime)
+				.lapNumber(12).heldLap(12, 84.594).lastLap("1:24.594")
+				.stint(2, 10, "HARD", 3).tyreAge(5)
+				.build();
 
 		byte[] bytes = serde.serializer().serialize("driver-state", state);
 

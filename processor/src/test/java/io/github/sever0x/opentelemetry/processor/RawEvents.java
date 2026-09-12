@@ -70,6 +70,67 @@ final class RawEvents {
 		return new RawEvent(sessionKey, runId, driverNumber, "no_such_stream", eventTime, payload);
 	}
 
+	/** An {@code intervals} record whose gap is a number, as OpenF1 sends it for most of a race. */
+	static RawEvent intervals(long sessionKey, Instant runId, int driverNumber, Instant eventTime, double gapToLeader) {
+		ObjectNode payload = intervalsPayload(sessionKey, driverNumber, eventTime);
+		payload.put("gap_to_leader", gapToLeader);
+		return RawEvent.of(sessionKey, runId, StreamType.INTERVALS, eventTime, payload);
+	}
+
+	/** An {@code intervals} record whose gap is one of the strings OpenF1 sends for a lapped car. */
+	static RawEvent intervalsLapped(long sessionKey, Instant runId, int driverNumber, Instant eventTime, String gapToLeader) {
+		ObjectNode payload = intervalsPayload(sessionKey, driverNumber, eventTime);
+		payload.put("gap_to_leader", gapToLeader);
+		return RawEvent.of(sessionKey, runId, StreamType.INTERVALS, eventTime, payload);
+	}
+
+	/** An {@code intervals} record with no gap at all - 66 of the race's 30074 records look like this. */
+	static RawEvent intervalsWithoutGap(long sessionKey, Instant runId, int driverNumber, Instant eventTime) {
+		ObjectNode payload = intervalsPayload(sessionKey, driverNumber, eventTime);
+		payload.putNull("gap_to_leader");
+		return RawEvent.of(sessionKey, runId, StreamType.INTERVALS, eventTime, payload);
+	}
+
+	private static ObjectNode intervalsPayload(long sessionKey, int driverNumber, Instant eventTime) {
+		ObjectNode payload = MAPPER.createObjectNode();
+		payload.put("driver_number", driverNumber);
+		payload.put("date", eventTime.toString());
+		return payload;
+	}
+
+	/**
+	 * A {@code laps} record: stamped with the start of the lap it opens and carrying that same lap's
+	 * duration, which is why the processor holds it back by one lap.
+	 */
+	static RawEvent laps(long sessionKey, Instant runId, int driverNumber, Instant eventTime, int lapNumber, Double lapDuration) {
+		ObjectNode payload = MAPPER.createObjectNode();
+		payload.put("driver_number", driverNumber);
+		payload.put("lap_number", lapNumber);
+		payload.put("date_start", eventTime.toString());
+		if (lapDuration != null) {
+			payload.put("lap_duration", lapDuration);
+		} else {
+			payload.putNull("lap_duration");
+		}
+		return RawEvent.of(sessionKey, runId, StreamType.LAPS, eventTime, payload);
+	}
+
+	/**
+	 * A {@code stints} record. {@code lap_end} is in the payload on purpose: it says when the driver
+	 * will pit, and no field of the row may come from it.
+	 */
+	static RawEvent stints(long sessionKey, Instant runId, int driverNumber, Instant eventTime,
+			int stintNumber, int lapStart, int lapEnd, String compound, int tyreAgeAtStart) {
+		ObjectNode payload = MAPPER.createObjectNode();
+		payload.put("driver_number", driverNumber);
+		payload.put("stint_number", stintNumber);
+		payload.put("lap_start", lapStart);
+		payload.put("lap_end", lapEnd);
+		payload.put("compound", compound);
+		payload.put("tyre_age_at_start", tyreAgeAtStart);
+		return RawEvent.of(sessionKey, runId, StreamType.STINTS, eventTime, payload);
+	}
+
 	private static void putOrNull(ObjectNode payload, String field, String value) {
 		if (value != null) {
 			payload.put(field, value);

@@ -27,11 +27,23 @@ public record DriverState(
 		@Nullable String teamColour,
 		@Nullable Integer position,
 		@Nullable Integer positionAnchor,
-		@Nullable Instant positionAt
+		@Nullable Instant positionAt,
+		@Nullable String gapToLeader,
+		@Nullable Instant intervalsAt,
+		@Nullable Integer lapNumber,
+		@Nullable Integer heldLapNumber,
+		@Nullable Double heldLapDuration,
+		@Nullable String lastLap,
+		@Nullable String tyre,
+		@Nullable Integer stintNumber,
+		@Nullable Integer stintLapStart,
+		@Nullable Integer tyreAgeAtStart,
+		@Nullable Integer tyreAge
 ) {
 
 	public static DriverState initial(Instant runId) {
-		return new DriverState(runId, 0L, null, null, null, null, null, null, null, null);
+		return new DriverState(runId, 0L, null, null, null, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null);
 	}
 
 	public Builder toBuilder() {
@@ -52,7 +64,26 @@ public record DriverState(
 		Integer positionDelta = position == null || positionAnchor == null ? null : positionAnchor - position;
 		return new EnrichedRow(key.sessionKey(), key.driverNumber(), runId, version, eventTime,
 				code, fullName, teamName, teamColour, position, positionDelta,
-				null, null, null, null, null);
+				gapToLeader, lapNumber, lastLap, tyre, tyreAge);
+	}
+
+	/**
+	 * The age of the tyre fitted for this stint: the age it was fitted at plus the laps driven since
+	 * the stint started. {@code stints} gives an age at a lap number, not a running one, which is why
+	 * a lap record recomputes this.
+	 *
+	 * <p>{@code null} until a stint arrives; the age it was fitted at until a lap does. The lap the
+	 * driver will pit on, which the stint record also carries, is never read.
+	 */
+	@Nullable
+	public Integer ageOfTyre() {
+		if (tyreAgeAtStart == null) {
+			return null;
+		}
+		if (lapNumber == null || stintLapStart == null) {
+			return tyreAgeAtStart;
+		}
+		return tyreAgeAtStart + Math.max(0, lapNumber - stintLapStart);
 	}
 
 	/** Mutable copy of one state, so an apply method names the fields it changes and nothing else. */
@@ -68,6 +99,17 @@ public record DriverState(
 		private Integer position;
 		private Integer positionAnchor;
 		private Instant positionAt;
+		private String gapToLeader;
+		private Instant intervalsAt;
+		private Integer lapNumber;
+		private Integer heldLapNumber;
+		private Double heldLapDuration;
+		private String lastLap;
+		private String tyre;
+		private Integer stintNumber;
+		private Integer stintLapStart;
+		private Integer tyreAgeAtStart;
+		private Integer tyreAge;
 
 		private Builder(DriverState state) {
 			this.runId = state.runId();
@@ -80,6 +122,17 @@ public record DriverState(
 			this.position = state.position();
 			this.positionAnchor = state.positionAnchor();
 			this.positionAt = state.positionAt();
+			this.gapToLeader = state.gapToLeader();
+			this.intervalsAt = state.intervalsAt();
+			this.lapNumber = state.lapNumber();
+			this.heldLapNumber = state.heldLapNumber();
+			this.heldLapDuration = state.heldLapDuration();
+			this.lastLap = state.lastLap();
+			this.tyre = state.tyre();
+			this.stintNumber = state.stintNumber();
+			this.stintLapStart = state.stintLapStart();
+			this.tyreAgeAtStart = state.tyreAgeAtStart();
+			this.tyreAge = state.tyreAge();
 		}
 
 		/** Marks one change of the row: the version the readers order rows by, and the time it happened. */
@@ -124,9 +177,53 @@ public record DriverState(
 			return this;
 		}
 
+		public Builder gapToLeader(@Nullable String gapToLeader) {
+			this.gapToLeader = gapToLeader;
+			return this;
+		}
+
+		public Builder intervalsAt(@Nullable Instant intervalsAt) {
+			this.intervalsAt = intervalsAt;
+			return this;
+		}
+
+		public Builder lapNumber(@Nullable Integer lapNumber) {
+			this.lapNumber = lapNumber;
+			return this;
+		}
+
+		/** The lap whose duration is held back until the next lap starts, and that duration. */
+		public Builder heldLap(@Nullable Integer heldLapNumber, @Nullable Double heldLapDuration) {
+			this.heldLapNumber = heldLapNumber;
+			this.heldLapDuration = heldLapDuration;
+			return this;
+		}
+
+		public Builder lastLap(@Nullable String lastLap) {
+			this.lastLap = lastLap;
+			return this;
+		}
+
+		/** Everything one {@code stints} record says, except the lap the driver will pit on. */
+		public Builder stint(@Nullable Integer stintNumber, @Nullable Integer stintLapStart,
+				@Nullable String tyre, @Nullable Integer tyreAgeAtStart) {
+			this.stintNumber = stintNumber;
+			this.stintLapStart = stintLapStart;
+			this.tyre = tyre;
+			this.tyreAgeAtStart = tyreAgeAtStart;
+			return this;
+		}
+
+		public Builder tyreAge(@Nullable Integer tyreAge) {
+			this.tyreAge = tyreAge;
+			return this;
+		}
+
 		public DriverState build() {
 			return new DriverState(runId, version, eventTime, code, fullName, teamName, teamColour,
-					position, positionAnchor, positionAt);
+					position, positionAnchor, positionAt, gapToLeader, intervalsAt, lapNumber,
+					heldLapNumber, heldLapDuration, lastLap, tyre, stintNumber, stintLapStart,
+					tyreAgeAtStart, tyreAge);
 		}
 	}
 }

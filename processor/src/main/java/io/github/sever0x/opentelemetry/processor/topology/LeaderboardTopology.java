@@ -25,8 +25,9 @@ import org.slf4j.LoggerFactory;
 import java.util.Map;
 
 /**
- * Builds the topology: {@code position.raw} merged with a repartitioned {@code drivers.raw}, joined by
- * {@link EnrichProcessor} against the {@code driver-state} store, out to {@code leaderboard.enriched}.
+ * Builds the topology: the driver-keyed streams {@code position}, {@code intervals}, {@code laps} and
+ * {@code stints}, merged with a repartitioned {@code drivers.raw}, joined by {@link EnrichProcessor}
+ * against the {@code driver-state} store, out to {@code leaderboard.enriched}.
  *
  * <p>{@code drivers} is re-keyed to the driver number as a string, matching {@code position.raw}'s own
  * key, so the two land on the same partition ({@code Serdes.String()} produces the same bytes as the
@@ -48,10 +49,14 @@ public final class LeaderboardTopology {
 
 		builder.addStateStore(driverStateStoreBuilder(properties));
 
-		KStream<String, RawEvent> position = builder.stream(StreamType.POSITION.topic(), Consumed.with(Serdes.String(), rawEventSerde));
+		Consumed<String, RawEvent> rawConsumed = Consumed.with(Serdes.String(), rawEventSerde);
+		KStream<String, RawEvent> position = builder.stream(StreamType.POSITION.topic(), rawConsumed);
+		KStream<String, RawEvent> intervals = builder.stream(StreamType.INTERVALS.topic(), rawConsumed);
+		KStream<String, RawEvent> laps = builder.stream(StreamType.LAPS.topic(), rawConsumed);
+		KStream<String, RawEvent> stints = builder.stream(StreamType.STINTS.topic(), rawConsumed);
 
 		KStream<String, RawEvent> roster = builder
-				.stream(StreamType.DRIVERS.topic(), Consumed.with(Serdes.String(), rawEventSerde))
+				.stream(StreamType.DRIVERS.topic(), rawConsumed)
 				// Dropped before the re-key, not inside the processor: the key selector runs first, and
 				// a record with no readable driver number has no key to be re-partitioned under. An
 				// exception here would reach processing.exception.handler and kill the stream thread.
@@ -69,7 +74,7 @@ public final class LeaderboardTopology {
 						.withValueSerde(rawEventSerde)
 						.withNumberOfPartitions(ROSTER_PARTITIONS));
 
-		KStream<String, EnrichedRow> enriched = position.merge(roster)
+		KStream<String, EnrichedRow> enriched = position.merge(intervals).merge(laps).merge(stints).merge(roster)
 				.process(EnrichProcessor::new, EnrichProcessor.STORE_NAME);
 		enriched.to(Topics.LEADERBOARD_ENRICHED, Produced.with(Serdes.String(), ProcessorSerdes.enrichedRow()));
 		return enriched;

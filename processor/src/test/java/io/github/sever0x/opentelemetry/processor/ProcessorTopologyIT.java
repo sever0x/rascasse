@@ -62,6 +62,9 @@ class ProcessorTopologyIT {
 		try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
 			admin.createTopics(List.of(
 					new NewTopic(StreamType.POSITION.topic(), 20, (short) 1),
+					new NewTopic(StreamType.INTERVALS.topic(), 20, (short) 1),
+					new NewTopic(StreamType.LAPS.topic(), 20, (short) 1),
+					new NewTopic(StreamType.STINTS.topic(), 20, (short) 1),
 					new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1)
 			)).all().get(30, TimeUnit.SECONDS);
 		}
