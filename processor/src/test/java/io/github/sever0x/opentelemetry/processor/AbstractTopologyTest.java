@@ -28,6 +28,9 @@ abstract class AbstractTopologyTest {
 
 	TestInputTopic<String, RawEvent> position;
 	TestInputTopic<String, RawEvent> drivers;
+	TestInputTopic<String, RawEvent> intervals;
+	TestInputTopic<String, RawEvent> laps;
+	TestInputTopic<String, RawEvent> stints;
 	TestOutputTopic<String, EnrichedRow> leaderboard;
 
 	@BeforeEach
@@ -42,6 +45,9 @@ abstract class AbstractTopologyTest {
 		driver = new TopologyTestDriver(builder.build(), properties);
 		position = driver.createInputTopic(StreamType.POSITION.topic(), Serdes.String().serializer(), ProcessorSerdes.rawEvent().serializer());
 		drivers = driver.createInputTopic(StreamType.DRIVERS.topic(), Serdes.String().serializer(), ProcessorSerdes.rawEvent().serializer());
+		intervals = driver.createInputTopic(StreamType.INTERVALS.topic(), Serdes.String().serializer(), ProcessorSerdes.rawEvent().serializer());
+		laps = driver.createInputTopic(StreamType.LAPS.topic(), Serdes.String().serializer(), ProcessorSerdes.rawEvent().serializer());
+		stints = driver.createInputTopic(StreamType.STINTS.topic(), Serdes.String().serializer(), ProcessorSerdes.rawEvent().serializer());
 		leaderboard = driver.createOutputTopic(Topics.LEADERBOARD_ENRICHED, Serdes.String().deserializer(), ProcessorSerdes.enrichedRow().deserializer());
 	}
 

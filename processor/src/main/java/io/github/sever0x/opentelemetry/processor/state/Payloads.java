@@ -38,6 +38,20 @@ public final class Payloads {
 		}
 	}
 
+	/** The field as a {@code double}, or {@code null} if it is absent, null or not a number. */
+	@Nullable
+	public static Double doubleField(JsonNode payload, String field) {
+		JsonNode value = payload.get(field);
+		if (value == null || value.isNull()) {
+			return null;
+		}
+		try {
+			return value.isNumber() ? value.doubleValue() : Double.parseDouble(value.asString().trim());
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
 	/** The field as text, or {@code null} if it is absent, null or not a single value. */
 	@Nullable
 	public static String stringField(JsonNode payload, String field) {

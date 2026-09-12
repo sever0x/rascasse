@@ -88,4 +88,70 @@ class PerTypeWatermarkTest extends AbstractTopologyTest {
 
 		assertThat(emitted).hasSizeLessThanOrEqualTo(50);
 	}
+	@Test
+	void duplicateOrOlderIntervalsRecordReEmitsTheSameVersion() {
+		intervals.pipeInput("44", RawEvents.intervals(SESSION_KEY, RUN_ID, 44, RUN_ID.plusSeconds(10), 5.5));
+		EnrichedRow first = leaderboard.readValue();
+
+		intervals.pipeInput("44", RawEvents.intervals(SESSION_KEY, RUN_ID, 44, RUN_ID.plusSeconds(10), 9.9));
+		intervals.pipeInput("44", RawEvents.intervals(SESSION_KEY, RUN_ID, 44, RUN_ID.plusSeconds(5), 1.1));
+
+		assertThat(leaderboard.readValuesToList())
+				.allSatisfy(row -> {
+					assertThat(row.version()).isEqualTo(first.version());
+					assertThat(row.gapToLeader()).isEqualTo("+5.5");
+				});
+	}
+
+	@Test
+	void lowerLapNumberReEmitsTheSameVersion() {
+		laps.pipeInput("44", RawEvents.laps(SESSION_KEY, RUN_ID, 44, RUN_ID.plusSeconds(10), 5, 84.0));
+		EnrichedRow first = leaderboard.readValue();
+
+		laps.pipeInput("44", RawEvents.laps(SESSION_KEY, RUN_ID, 44, RUN_ID.plusSeconds(200), 4, 99.0));
+
+		EnrichedRow reEmitted = leaderboard.readValue();
+		assertThat(reEmitted.version()).isEqualTo(first.version());
+		assertThat(reEmitted.lapNumber()).isEqualTo(5);
+	}
+
+	@Test
+	void lowerStintNumberReEmitsTheSameVersion() {
+		stints.pipeInput("44", RawEvents.stints(SESSION_KEY, RUN_ID, 44, RUN_ID.plusSeconds(10), 2, 20, 40, "HARD", 0));
+		EnrichedRow first = leaderboard.readValue();
+
+		stints.pipeInput("44", RawEvents.stints(SESSION_KEY, RUN_ID, 44, RUN_ID.plusSeconds(11), 1, 1, 19, "SOFT", 0));
+
+		EnrichedRow reEmitted = leaderboard.readValue();
+		assertThat(reEmitted.version()).isEqualTo(first.version());
+		assertThat(reEmitted.tyre()).isEqualTo("HARD");
+	}
+
+	@Test
+	void watermarksAreIndependentPerType() {
+		// The lap record is later in event time than the position record that follows it. One shared
+		// watermark would refuse the position; each type carries its own.
+		laps.pipeInput("44", RawEvents.laps(SESSION_KEY, RUN_ID, 44, RUN_ID.plusSeconds(600), 8, 84.0));
+		leaderboard.readValue();
+
+		position.pipeInput("44", RawEvents.position(SESSION_KEY, RUN_ID, 44, RUN_ID.plusSeconds(60), 4));
+
+		assertThat(leaderboard.readValue().position()).isEqualTo(4);
+	}
+
+	@Test
+	void epochCheckPrecedesWatermarkCheck() {
+		laps.pipeInput("44", RawEvents.laps(SESSION_KEY, RUN_ID, 44, RUN_ID.plusSeconds(600), 40, 84.0));
+		leaderboard.readValue();
+
+		// Lap 1 of a newer run would be refused by the old run's lap watermark if the epoch were
+		// checked second.
+		Instant newerRun = RUN_ID.plusSeconds(3600);
+		laps.pipeInput("44", RawEvents.laps(SESSION_KEY, newerRun, 44, newerRun.plusSeconds(1), 1, 85.0));
+
+		EnrichedRow row = leaderboard.readValue();
+		assertThat(row.runId()).isEqualTo(newerRun);
+		assertThat(row.lapNumber()).isEqualTo(1);
+		assertThat(row.version()).isEqualTo(1);
+	}
 }

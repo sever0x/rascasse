@@ -28,12 +28,13 @@ class TopologyInputTopicsTest {
 	}
 
 	@Test
-	void readsExactlyPositionAndDrivers() {
+	void readsExactlyTheFiveInputs() {
 		Set<String> external = sourceTopics().stream()
 				.filter(topic -> !topic.contains("repartition"))
 				.collect(Collectors.toSet());
 
-		assertThat(external).containsExactlyInAnyOrder("position.raw", "drivers.raw");
+		assertThat(external).containsExactlyInAnyOrder("position.raw", "drivers.raw",
+				"intervals.raw", "laps.raw", "stints.raw");
 	}
 
 	@Test

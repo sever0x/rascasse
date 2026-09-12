@@ -15,6 +15,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
+import java.time.Instant;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -104,6 +106,9 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 		return switch (type) {
 			case DRIVERS -> applyRoster(state, event);
 			case POSITION -> applyPosition(state, event);
+			case INTERVALS -> applyIntervals(state, event);
+			case LAPS -> applyLaps(state, event);
+			case STINTS -> applyStints(state, event);
 			default -> {
 				LOG.warn("{} is not read by this processor, dropped", type.id());
 				yield state;
@@ -136,7 +141,8 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 		// The watermark: a position record no newer than the last one applied is a duplicate or a
 		// straggler from an out-of-order delivery, so it changes nothing rather than reapplying an
 		// older value on top of a newer one.
-		if (state.positionAt() != null && !event.eventTime().isAfter(state.positionAt())) {
+		Instant appliedAt = state.positionAt();
+		if (appliedAt != null && !event.eventTime().isAfter(appliedAt)) {
 			return state;
 		}
 
@@ -163,6 +169,110 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 				.position(position)
 				.positionAnchor(anchor)
 				.build();
+	}
+
+	private DriverState applyIntervals(DriverState state, RawEvent event) {
+		Instant appliedAt = state.intervalsAt();
+		if (appliedAt != null && !event.eventTime().isAfter(appliedAt)) {
+			return state;
+		}
+
+		String gap = gapToLeader(event.payload());
+		DriverState marked = state.toBuilder().intervalsAt(event.eventTime()).build();
+		if (Objects.equals(state.gapToLeader(), gap)) {
+			return marked;
+		}
+		return marked.toBuilder().changedAt(event.eventTime()).gapToLeader(gap).build();
+	}
+
+	/**
+	 * A lap record opens lap N and carries lap N's own duration, so the row shows the duration of the
+	 * lap before it - and only when the lap held really is N-1. A gap in the numbering, or a lap that
+	 * came with no duration, leaves the cell empty rather than naming the wrong lap.
+	 */
+	private DriverState applyLaps(DriverState state, RawEvent event) {
+		Integer lap = Payloads.intField(event.payload(), "lap_number");
+		if (lap == null) {
+			LOG.warn("laps record for session {} carries no lap number this build can read, dropped", event.sessionKey());
+			return state;
+		}
+		Integer appliedLap = state.lapNumber();
+		if (appliedLap != null && lap <= appliedLap) {
+			return state;
+		}
+
+		Double duration = Payloads.doubleField(event.payload(), "lap_duration");
+		Integer heldLap = state.heldLapNumber();
+		Double heldDuration = state.heldLapDuration();
+		boolean heldIsThePreviousLap = heldLap != null && heldDuration != null && heldLap == lap - 1;
+		String lastLap = heldIsThePreviousLap ? formatLapTime(heldDuration) : null;
+
+		return state.toBuilder()
+				.changedAt(event.eventTime())
+				.lapNumber(lap)
+				.heldLap(lap, duration)
+				.lastLap(lastLap)
+				.build();
+	}
+
+	/**
+	 * A stint says which tyre is on the car and how old it was when fitted. The lap the driver will
+	 * pit on is in the same record and is never read: it is the end of a story the viewer is still
+	 * watching.
+	 */
+	private DriverState applyStints(DriverState state, RawEvent event) {
+		Integer stintNumber = Payloads.intField(event.payload(), "stint_number");
+		if (stintNumber == null) {
+			LOG.warn("stints record for session {} carries no stint number this build can read, dropped", event.sessionKey());
+			return state;
+		}
+		Integer appliedStint = state.stintNumber();
+		if (appliedStint != null && stintNumber <= appliedStint) {
+			return state;
+		}
+
+		return state.toBuilder()
+				.changedAt(event.eventTime())
+				.stint(stintNumber,
+						Payloads.intField(event.payload(), "lap_start"),
+						Payloads.stringField(event.payload(), "compound"),
+						Payloads.intField(event.payload(), "tyre_age_at_start"))
+				.build();
+	}
+
+	/**
+	 * The gap as text, because OpenF1 sends three different things in this field: a number of
+	 * seconds, one of the "+N LAP(S)" strings for a lapped car, and null. Parsing it to a number
+	 * would lose a third of a race.
+	 *
+	 * <p>A numeric zero is the leader's gap to itself, which reads as a mistake on screen, so the row
+	 * carries nothing for it.
+	 */
+	@Nullable
+	private static String gapToLeader(JsonNode payload) {
+		JsonNode value = payload.get("gap_to_leader");
+		if (value == null || value.isNull()) {
+			return null;
+		}
+		if (value.isNumber()) {
+			Double gap = Payloads.doubleField(payload, "gap_to_leader");
+			if (gap == null || gap == 0) {
+				return null;
+			}
+			return "+" + value.asString();
+		}
+		return Payloads.stringField(payload, "gap_to_leader");
+	}
+
+	/**
+	 * Seconds as the timing screen writes them: {@code 84.594} is {@code 1:24.594}.
+	 *
+	 * <p>Rounded to whole milliseconds first, then split. Formatting the seconds as a decimal would
+	 * let a value just under a minute round up inside its own field and print {@code 1:60.000}.
+	 */
+	private static String formatLapTime(double seconds) {
+		long millis = Math.round(seconds * 1000);
+		return String.format(Locale.ROOT, "%d:%02d.%03d", millis / 60_000, millis % 60_000 / 1000, millis % 1000);
 	}
 
 	/** {@code drivers} is SESSION-keyed, so its driver number is only in the payload; {@code position} carries it in the envelope. */
