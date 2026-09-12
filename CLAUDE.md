@@ -57,9 +57,8 @@ downloaded once into a local archive, then *replayed* as if live through Kafka i
 processor and a browser dashboard. Everything is driven from the archive — there is no live data
 source.
 
-Maven multi-module, Java 25, Spring Boot 4.1.1. Modules today: `common`, `loader`, `replay`,
-`serving`, plus `frontend` (Vite + React, not a Maven module). `processor` is designed but not yet
-created.
+Maven multi-module, Java 25, Spring Boot 4.1.1. Modules: `common`, `loader`, `replay`, `processor`,
+`serving`, plus `frontend` (Vite + React, not a Maven module).
 
 ## Build & run
 
@@ -70,20 +69,31 @@ created.
 ./mvnw -pl replay test -Dtest=KWayMergerTest
 ./mvnw -pl replay test -Dtest=KWayMergerTest#methodName
 
-docker compose up -d                       # Kafka (:9092) + kafka-ui (:9090) + Postgres (:5432)
+docker compose up -d                       # Kafka (:9092), kafka-ui (:9090), Redis (:6379),
+                                           # Prometheus (:9091), Grafana (:3000)
 
 ./mvnw -pl loader spring-boot:run          # batch ingest: OpenF1 -> ./blob-store
 ./mvnw -pl replay spring-boot:run          # replay on :8081, waits for POST /replay/{sessionKey}
-./mvnw -pl serving spring-boot:run         # read-model + REST on :8080
+./mvnw -pl processor spring-boot:run       # Kafka Streams on :8082, *.raw -> leaderboard.enriched
+./mvnw -pl serving spring-boot:run         # read-model + REST + SSE on :8080
 cd frontend && npm install && npm run dev  # dashboard on :5173, /api proxied to :8080
 ```
+
+Every service serves `/actuator/health` and `/actuator/prometheus`; the Grafana dashboard at
+`localhost:3000` is provisioned from `config/grafana/` and shows consumer lag per service.
 
 `loader` is a `CommandLineRunner`-driven batch job, gated by `loader.autorun` (default `true`):
 every `@SpringBootTest` **must** set `loader.autorun=false`, or merely loading the context hits the
 network. `replay` has the same gate but `replay.autorun` is **off** by default since phase 3 - the
 broadcast is triggered over REST by a viewer opening a cold session; set it to `true` to broadcast
 the configured session on boot instead. `serving` is a plain server and starts no work on its own,
-but its Kafka listeners do: tests set `spring.kafka.listener.auto-startup=false`.
+but its Kafka listeners do: tests set `spring.kafka.listener.auto-startup=false`, and a test that
+drives the SSE tick itself also sets `serving.stream.scheduler-enabled=false`. `processor` starts its
+topology on boot, so every `@SpringBootTest` there **must** set
+`spring.kafka.streams.auto-startup=false` unless the test wants a live stream.
+
+Surefire's default includes stop at `*Test.java`. `processor` and `serving` add `**/*IT.java` to the
+includes in their own pom, so an integration test named `...IT` actually runs.
 
 Working directory matters: `blob-store.local.root-directory` and `logging.file.name` are relative,
 and the archive lives at the repo root's `./blob-store`. Launch from the repo root, or override
@@ -104,15 +114,20 @@ light streams → results → heavy streams (`car_data`, `location`) → `_manif
 k-way-merges them by event time, paces the merged stream against the wall clock, and produces each
 record into `<stream>.raw` in Kafka.
 
-**Read — `serving`.** Consumes `position.raw` and `drivers.raw` with two plain `@KafkaListener`s
-(group `serving`), keeps the read-model in Postgres behind `LeaderboardStore`, and serves
-`/api/sessions[/{key}/leaderboard]`. Opening a cold session resets its read-model and triggers the
-broadcast over `POST /replay/{key}`. The dashboard polls once a second - `position` carries 300
-records per race, so that matches the source.
+**Enrich — `processor`.** Kafka Streams merges the driver-keyed `position`, `intervals`, `laps` and
+`stints` with a re-keyed `drivers` roster, folds each record into the `driver-state` store and writes
+one `EnrichedRow` per change into `leaderboard.enriched`. Every derived field lives here: places
+gained, the gap to the leader, the lap in progress, the previous lap's time, the tyre and its age.
 
-Downstream (designed, not built): `processor` (Kafka Streams + state store → `leaderboard.enriched`),
-after which serving's two listeners collapse into one, the read join disappears, polling becomes
-WebSocket deltas and Redis replaces Postgres in the hot path.
+**Read — `serving`.** Consumes `leaderboard.enriched` with one `@KafkaListener` (group `serving`),
+keeps the read-model in Redis behind `LeaderboardStore`, and serves
+`/api/sessions[/{key}/leaderboard|/stream]`. Opening a cold session triggers the broadcast over
+`POST /replay/{key}`. The dashboard paints the REST snapshot once, then follows the SSE stream:
+a snapshot frame per connection, merged deltas four times a second, a status frame when replay's
+phase changes.
+
+Downstream (designed, not built): a distributed broadcast lock for more than one replay instance,
+telemetry charts off `car_data`, a race-control feed, Kubernetes and AWS.
 
 ### The three core contracts
 
@@ -135,9 +150,17 @@ WebSocket deltas and Redis replaces Postgres in the hot path.
    **relative to the session directory**. `SessionIndex` (`index/sessions.json`) is a derived,
    rebuildable cache mapping `sessionKey` → archive path for listing and resolution.
 
-3. **`RawEvent`** (`common`) — the Kafka envelope: `sessionKey`, `driverNumber` (null for
-   session-keyed streams), `type` (= `StreamType.id()`), `eventTime`, and the untouched OpenF1
-   record as `payload`. The processor branches on `type`, not on the topic.
+3. **`RawEvent`** (`common`) — the Kafka envelope: `sessionKey`, `runId` (the broadcast that produced
+   it, never null), `driverNumber` (null for session-keyed streams), `type` (= `StreamType.id()`),
+   `eventTime`, and the untouched OpenF1 record as `payload`. The processor branches on `type`, not
+   on the topic.
+
+4. **`EnrichedRow`** (`common`) — one row of the leaderboard, and the only contract between
+   `processor`, `serving` and the browser: the value on `leaderboard.enriched`, the body of the REST
+   snapshot and the payload of an SSE frame. Rows are ordered by the pair `(runId, version)`;
+   `eventTime` is the moment of the record that produced the row and is **not** an ordering (the
+   roster snapshot is stamped with the session start, which in the 2023 Monaco race is an hour after
+   the first position record).
 
 ### Archive layout
 
@@ -209,6 +232,56 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   delivery tally is a `ThreadLocal` because the sink is a singleton shared by concurrent broadcasts.
 - Topics `<stream>.raw` are auto-created from `StreamType` by `KafkaTopicsConfig` (driver-keyed: 20
   partitions, session-keyed: 1).
+- `runId` is minted inside `sessionLock.compute`, truncated to milliseconds and never equal to or
+  older than the previous run of that session (`nextRunId`). Two starts in one millisecond, or a clock
+  stepped back, would otherwise let an older run's records pass as the newer one's. The previous id
+  lives in memory only: after replay restarts, a clock stepped back can still mint an older id.
+
+### Processor invariants
+
+- The roster is re-keyed to the **driver number alone**, not to the composite key. `position.raw` is
+  keyed that way, so any other key puts the two on different partitions, in different tasks, with
+  different store shards - and the row never gets a name. `TopologyTestDriver` cannot see this
+  (single partition); `ProcessorTopologyIT` drives all twenty on a real broker.
+- The store key and the key of a `leaderboard.enriched` record are `"<sessionKey>:<driverNumber>"`,
+  built only by `DriverKey`. Two sessions can be on air at once, and a driver number alone would
+  collapse them into one row.
+- One record is handled in a fixed order: the run epoch first (older is dropped, newer resets the
+  key's state), then the per-type watermark, then the fields. A record refused by a watermark, or one
+  that changes nothing, re-forwards the row already held at the same `version`, so a row lost between
+  the changelog and the topic recovers on the next record for that driver.
+- Every record read forwards **at most one** row, so the topic cannot outgrow its own input in a run
+  with no processor restart. `version` grows only when a field of the row changes.
+- No custom `TimestampExtractor`. On event time the roster snapshot sits an hour after the first
+  position records, and the merged task would hold it back by exactly that.
+- Nothing in the topology throws on a record that deserialized but carries a field this build cannot
+  read: `Payloads` returns `null` instead, and the record is logged and dropped. An exception in a
+  processing node goes to `processing.exception.handler`, whose default kills the stream thread. The
+  dead-letter topic `processor.dlt` covers deserialization only.
+- The store is in memory with a changelog (`processor.store-type` switches to RocksDB). Every restart
+  therefore restores from the changelog, which is what `ProcessorRestoreIT` exercises.
+- `lastLap` is the duration of lap `N-1`, published only when the held lap really is the one before:
+  a `laps` record is stamped with the start of the lap it opens and carries that lap's own time.
+  `stints.lap_end` says when a driver will pit and is read nowhere.
+
+### Read-model and stream invariants
+
+- Redis holds three keys per session: `lb:{key}` (row per driver), `lb:{key}:ver` (its version) and
+  `lb:{key}:run` (the run marker). A Lua script applies a row and answers `NEW_RUN`, `APPLIED` or
+  `REFUSED`: a newer `runId` wipes the session's rows first, an older one is refused, an equal
+  `version` is written only when the body differs. `SET` drops a key's TTL, so the marker is raised
+  with `KEEPTTL` and the expiry is set again after a write.
+- `resetSession` raises the run marker rather than deleting it: the unread tail of the old run would
+  otherwise put its rows back.
+- `LeaderboardStream` fans rows out under one lock per session. A subscriber is registered **before**
+  the store is read, so a row applied in that window can be duplicated but never lost; until its own
+  snapshot goes out it collects rows in its own backlog rather than receiving a delta first. A
+  session's entry is never removed from the map - `subscribe` takes the entry before the lock, and a
+  removal in between would leave a viewer in an entry no fan-out reaches.
+- The stream never starts a broadcast. Only `GET /api/sessions/{key}/leaderboard` does. In a stream
+  frame `IDLE` reads as `stopped`, and an unreachable replay as `unavailable`.
+- `SseEmitter` gets an explicit timeout (`serving.stream.emitter-timeout`) because the container's
+  own async timeout is 30 s, and a comment-ping goes out every 15 s.
 
 ## Conventions
 
