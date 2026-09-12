@@ -10,6 +10,7 @@ import io.github.sever0x.opentelemetry.serving.store.LeaderboardStore;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -157,9 +158,18 @@ final class StreamTestSupport {
 	static final class RecordingTransport implements LeaderboardStream.FrameTransport {
 
 		private final List<Frame> frames = new ArrayList<>();
+		private final Set<SseEmitter> broken = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+		/** From now on every send to this connection fails, the way a closed socket does. */
+		void breaks(SseEmitter emitter) {
+			broken.add(emitter);
+		}
 
 		@Override
-		public void send(SseEmitter emitter, Set<ResponseBodyEmitter.DataWithMediaType> items) {
+		public void send(SseEmitter emitter, Set<ResponseBodyEmitter.DataWithMediaType> items) throws IOException {
+			if (broken.contains(emitter)) {
+				throw new IOException("connection closed");
+			}
 			StringBuilder text = new StringBuilder();
 			Object payload = null;
 			for (ResponseBodyEmitter.DataWithMediaType item : items) {

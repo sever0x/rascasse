@@ -37,6 +37,13 @@ import java.util.concurrent.locks.ReentrantLock;
  * applied in that window are merged into its own backlog and delivered as one delta right after its
  * snapshot. A run change or a reset clears every backlog and promotes every subscriber, including
  * one still waiting, to ready with a snapshot of its own - never a delta.
+ *
+ * <p>The limit of holding the lock across the sends: a client the operating system is slow to accept
+ * bytes from delays that session's other frames, and its {@code onApplied} with them. At four frames
+ * a second for twenty rows that is not a load anyone can feel, but it is the reason a send here is
+ * never allowed to wait on anything but the socket. The same goes for the store read in
+ * {@link #onNewRun}, which is under the lock on purpose: a stalled Redis stalls that session's
+ * fan-out rather than letting a newer delta overtake an older snapshot.
  */
 @Component
 public class LeaderboardStream {
@@ -52,6 +59,13 @@ public class LeaderboardStream {
 	private final long emitterTimeoutMillis;
 	private final FrameTransport transport;
 
+	/**
+	 * One entry per session anyone has watched. An entry outlives its subscribers and is never
+	 * removed: {@link #subscribe} takes the entry before it takes the lock, and a removal between
+	 * those two steps would leave the new subscriber holding an entry that no fan-out reaches - a
+	 * table on screen that never moves again. An entry costs a lock, an empty list, an empty map and
+	 * three timestamps, and there are as many of them as sessions in the archive.
+	 */
 	private final ConcurrentHashMap<Long, SessionEntry> sessions = new ConcurrentHashMap<>();
 
 	@Autowired
@@ -94,9 +108,9 @@ public class LeaderboardStream {
 			entry.lock.unlock();
 		}
 
-		emitter.onCompletion(() -> removeSubscriber(sessionKey, entry, subscriber));
-		emitter.onTimeout(() -> removeSubscriber(sessionKey, entry, subscriber));
-		emitter.onError(ex -> removeSubscriber(sessionKey, entry, subscriber));
+		emitter.onCompletion(() -> removeSubscriber(entry, subscriber));
+		emitter.onTimeout(() -> removeSubscriber(entry, subscriber));
+		emitter.onError(ex -> removeSubscriber(entry, subscriber));
 
 		hook.beforeRead(sessionKey);
 		List<EnrichedRow> rows = store.snapshot(sessionKey);
@@ -146,6 +160,11 @@ public class LeaderboardStream {
 		entry.lock.lock();
 		try {
 			entry.buffer.clear();
+			if (entry.subscribers.isEmpty()) {
+				// Nobody is watching, so there is nobody to send a snapshot to and no reason to pay
+				// for the read: the next viewer reads the store for itself when it subscribes.
+				return;
+			}
 			List<EnrichedRow> rows = store.snapshot(sessionKey);
 			BroadcastStatus status = BroadcastStatus.forStream(replayLauncher.state(sessionKey));
 			snapshotEveryone(entry, rows, status);
@@ -317,13 +336,11 @@ public class LeaderboardStream {
 		entry.subscribers.removeIf(subscriber -> subscriber.failed);
 	}
 
-	private void removeSubscriber(long sessionKey, SessionEntry entry, Subscriber subscriber) {
+	/** The session's entry stays behind - see the field's own note on why it is never removed. */
+	private static void removeSubscriber(SessionEntry entry, Subscriber subscriber) {
 		entry.lock.lock();
 		try {
 			entry.subscribers.remove(subscriber);
-			if (entry.subscribers.isEmpty()) {
-				sessions.remove(sessionKey, entry);
-			}
 		} finally {
 			entry.lock.unlock();
 		}

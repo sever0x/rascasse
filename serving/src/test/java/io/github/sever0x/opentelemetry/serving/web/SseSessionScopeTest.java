@@ -40,4 +40,24 @@ class SseSessionScopeTest extends AbstractStreamTest {
 		assertThat(transport.snapshots(race)).hasSize(1);
 		assertThat(transport.snapshots(qualifying)).isEmpty();
 	}
+
+	@Test
+	void aViewerThatArrivesAfterTheLastOneLeftStillGetsDeltas() {
+		SseEmitter leaving = stream.subscribe(SESSION);
+		transport.breaks(leaving);
+		stream.onApplied(row(SESSION, 1, RUN, 1, 1));
+		stream.tick();
+
+		// The session's entry outlives its subscribers on purpose: it is taken before the lock in
+		// subscribe, so dropping it when the list empties would leave the next viewer in an entry no
+		// fan-out reaches - a table that arrives once and never moves again.
+		SseEmitter arriving = stream.subscribe(SESSION);
+		transport.clear();
+
+		stream.onApplied(row(SESSION, 1, RUN, 2, 2));
+		stream.tick();
+
+		assertThat(transport.deltas(arriving)).hasSize(1);
+		assertThat(transport.deltas(arriving).get(0).rows().get(0).version()).isEqualTo(2);
+	}
 }
