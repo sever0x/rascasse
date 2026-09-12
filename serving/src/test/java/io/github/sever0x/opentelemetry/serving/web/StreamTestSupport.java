@@ -1,0 +1,246 @@
+package io.github.sever0x.opentelemetry.serving.web;
+
+import io.github.sever0x.opentelemetry.event.EnrichedRow;
+import io.github.sever0x.opentelemetry.serving.properties.ServingProperties;
+import io.github.sever0x.opentelemetry.serving.replay.BroadcastPhase;
+import io.github.sever0x.opentelemetry.serving.replay.BroadcastState;
+import io.github.sever0x.opentelemetry.serving.replay.ReplayLauncher;
+import io.github.sever0x.opentelemetry.serving.store.ApplyResult;
+import io.github.sever0x.opentelemetry.serving.store.LeaderboardStore;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * The pieces every stream test needs: a clock it moves by hand, a store and a replay it answers for,
+ * and a transport that records frames instead of writing them to a socket.
+ *
+ * <p>No test here waits on real time or a real tick: the scheduler is not involved, and
+ * {@link LeaderboardStream#tick()} is called directly.
+ */
+final class StreamTestSupport {
+
+	static final long SESSION = 9094L;
+	static final long OTHER_SESSION = 9090L;
+	static final Instant RUN = Instant.parse("2023-05-28T13:00:00Z");
+	static final Instant LATER_RUN = Instant.parse("2023-05-28T14:00:00Z");
+	static final Instant T0 = Instant.parse("2026-09-12T10:00:00Z");
+
+	private StreamTestSupport() {
+	}
+
+	static EnrichedRow row(long sessionKey, int driverNumber, Instant runId, long version, Integer position) {
+		return new EnrichedRow(sessionKey, driverNumber, runId, version, runId.plusSeconds(version),
+				"VER", "Max Verstappen", "Red Bull Racing", "3671C6", position, 0,
+				null, null, null, null, null);
+	}
+
+	static ServingProperties properties() {
+		ServingProperties properties = new ServingProperties();
+		properties.setBucket("f1-telemetry-raw");
+		ServingProperties.Stream stream = properties.getStream();
+		stream.setStatusInterval(Duration.ofSeconds(1));
+		stream.setPingInterval(Duration.ofSeconds(15));
+		stream.setEmitterTimeout(Duration.ofMinutes(30));
+		stream.setSchedulerEnabled(false);
+		return properties;
+	}
+
+	/** A clock the test moves; nothing in these tests sleeps. */
+	static final class MutableClock extends Clock {
+
+		private Instant instant = T0;
+
+		@Override
+		public ZoneId getZone() {
+			return ZoneOffset.UTC;
+		}
+
+		@Override
+		public Clock withZone(ZoneId zone) {
+			return this;
+		}
+
+		@Override
+		public Instant instant() {
+			return instant;
+		}
+
+		void advance(Duration amount) {
+			instant = instant.plus(amount);
+		}
+	}
+
+	/** The read-model, answering whatever the test put in it. */
+	static final class FakeStore implements LeaderboardStore {
+
+		private final Map<Long, List<EnrichedRow>> snapshots = new HashMap<>();
+		private ApplyResult result = ApplyResult.APPLIED;
+		final AtomicInteger snapshotReads = new AtomicInteger();
+
+		@Override
+		public ApplyResult apply(EnrichedRow row) {
+			return result;
+		}
+
+		@Override
+		public List<EnrichedRow> snapshot(long sessionKey) {
+			snapshotReads.incrementAndGet();
+			return snapshots.getOrDefault(sessionKey, List.of());
+		}
+
+		@Override
+		public void resetSession(long sessionKey) {
+			snapshots.remove(sessionKey);
+		}
+
+		void holds(long sessionKey, EnrichedRow... rows) {
+			snapshots.put(sessionKey, List.of(rows));
+		}
+
+		void answers(ApplyResult result) {
+			this.result = result;
+		}
+	}
+
+	/** Replay, answering one phase for every session, and counting any attempt to start a broadcast. */
+	static final class FakeLauncher extends ReplayLauncher {
+
+		private Optional<BroadcastState> state = Optional.of(new BroadcastState(BroadcastPhase.RUNNING, RUN, null));
+		final AtomicInteger startAttempts = new AtomicInteger();
+		final AtomicInteger stateReads = new AtomicInteger();
+
+		FakeLauncher() {
+			super(properties());
+		}
+
+		@Override
+		public Optional<BroadcastState> state(long sessionKey) {
+			stateReads.incrementAndGet();
+			return state;
+		}
+
+		@Override
+		public boolean trigger(long sessionKey) {
+			startAttempts.incrementAndGet();
+			return true;
+		}
+
+		@Override
+		public boolean start(long sessionKey) {
+			startAttempts.incrementAndGet();
+			return true;
+		}
+
+		void reports(BroadcastPhase phase) {
+			state = Optional.of(new BroadcastState(phase, RUN, null));
+		}
+
+		void unreachable() {
+			state = Optional.empty();
+		}
+	}
+
+	/** Records what would have gone over the wire, one entry per frame, in order. */
+	static final class RecordingTransport implements LeaderboardStream.FrameTransport {
+
+		private final List<Frame> frames = new ArrayList<>();
+
+		@Override
+		public void send(SseEmitter emitter, Set<ResponseBodyEmitter.DataWithMediaType> items) {
+			StringBuilder text = new StringBuilder();
+			Object payload = null;
+			for (ResponseBodyEmitter.DataWithMediaType item : items) {
+				Object data = item.getData();
+				if (data instanceof String string) {
+					text.append(string);
+				} else {
+					payload = data;
+				}
+			}
+			synchronized (frames) {
+				frames.add(new Frame(emitter, text.toString(), payload));
+			}
+		}
+
+		List<Frame> all() {
+			synchronized (frames) {
+				return List.copyOf(frames);
+			}
+		}
+
+		List<Frame> of(SseEmitter emitter) {
+			return all().stream().filter(frame -> frame.emitter() == emitter).toList();
+		}
+
+		List<SnapshotFrame> snapshots(SseEmitter emitter) {
+			return of(emitter).stream()
+					.map(Frame::payload)
+					.filter(SnapshotFrame.class::isInstance)
+					.map(SnapshotFrame.class::cast)
+					.toList();
+		}
+
+		List<DeltaFrame> deltas(SseEmitter emitter) {
+			return of(emitter).stream()
+					.map(Frame::payload)
+					.filter(DeltaFrame.class::isInstance)
+					.map(DeltaFrame.class::cast)
+					.toList();
+		}
+
+		List<StatusFrame> statuses(SseEmitter emitter) {
+			return of(emitter).stream()
+					.map(Frame::payload)
+					.filter(StatusFrame.class::isInstance)
+					.map(StatusFrame.class::cast)
+					.toList();
+		}
+
+		List<Frame> pings(SseEmitter emitter) {
+			return of(emitter).stream().filter(frame -> frame.text().contains(":ping")).toList();
+		}
+
+		void clear() {
+			synchronized (frames) {
+				frames.clear();
+			}
+		}
+	}
+
+	/** One recorded frame: which connection it went to, its wire text, and the object it carried. */
+	record Frame(SseEmitter emitter, String text, Object payload) {
+	}
+
+	/** Runs the test's own action inside the window {@code subscribe} leaves around its read. */
+	static final class TestHook implements SnapshotRaceHook {
+
+		Runnable before = () -> {
+		};
+
+		Runnable after = () -> {
+		};
+
+		@Override
+		public void beforeRead(long sessionKey) {
+			before.run();
+		}
+
+		@Override
+		public void afterRead(long sessionKey) {
+			after.run();
+		}
+	}
+}

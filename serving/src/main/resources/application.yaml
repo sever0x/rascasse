@@ -47,6 +47,12 @@ serving:
     # unwound and drained, which it allows 10s for, so this has to outlast that. The start that
     # follows answers at once, so it stays on the short client above.
     lifecycle-timeout: 15s
+  stream:
+    tick-interval: 250ms
+    status-interval: 1s
+    ping-interval: 15s
+    emitter-timeout: 30m
+    scheduler-enabled: true
 
 blob-store:
   local:
