@@ -25,11 +25,14 @@ public class LeaderboardController {
 	private final LeaderboardStore store;
 	private final SessionCatalog sessionCatalog;
 	private final ReplayLauncher replayLauncher;
+	private final LeaderboardStream stream;
 
-	public LeaderboardController(LeaderboardStore store, SessionCatalog sessionCatalog, ReplayLauncher replayLauncher) {
+	public LeaderboardController(LeaderboardStore store, SessionCatalog sessionCatalog, ReplayLauncher replayLauncher,
+			LeaderboardStream stream) {
 		this.store = store;
 		this.sessionCatalog = sessionCatalog;
 		this.replayLauncher = replayLauncher;
+		this.stream = stream;
 	}
 
 	@GetMapping
@@ -99,6 +102,9 @@ public class LeaderboardController {
 					.body(new LeaderboardResponse(BroadcastStatus.UNAVAILABLE, store.snapshot(sessionKey)));
 		}
 		store.resetSession(sessionKey);
+		// Open connections are told at once, rather than finding out when the new run's first row
+		// arrives: until then the table on screen is the finished order of the run just stopped.
+		stream.onReset(sessionKey);
 		if (!replayLauncher.start(sessionKey)) {
 			return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
 					.body(new LeaderboardResponse(BroadcastStatus.UNAVAILABLE, List.of()));
