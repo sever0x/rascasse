@@ -1,0 +1,13 @@
+# The three services run on the host, not in compose, so Prometheus reaches them through
+# host.docker.internal. On Docker Desktop that name resolves; on Linux it needs extra_hosts.
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: f1
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - host.docker.internal:8080   # serving
+          - host.docker.internal:8081   # replay
+          - host.docker.internal:8082   # processor
