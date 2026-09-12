@@ -54,6 +54,10 @@ public class RedisLeaderboardStore implements LeaderboardStore {
 				String.valueOf(row.version()),
 				json,
 				String.valueOf(TTL.toMillis()));
+		if (result == null) {
+			throw new IllegalStateException(
+					"apply.lua returned no result for session " + row.sessionKey() + " driver " + row.driverNumber());
+		}
 		return ApplyResult.valueOf(result);
 	}
 

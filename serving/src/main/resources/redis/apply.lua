@@ -37,7 +37,9 @@ local marker = markerRaw and tonumber(markerRaw) or nil
 if marker == nil or runId > marker then
 	redis.call('DEL', hashKey)
 	redis.call('DEL', verKey)
-	redis.call('SET', markerKey, runId)
+	-- ARGV[2] verbatim, not the Lua number runId: tostring on a double uses %.14g, which is exact
+	-- for today's 13-digit millisecond values only by luck and would round a wider one silently.
+	redis.call('SET', markerKey, ARGV[2])
 	writeRow()
 	refreshTtl()
 	return 'NEW_RUN'

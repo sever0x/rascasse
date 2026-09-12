@@ -201,4 +201,18 @@ class RedisApplyScriptTest {
 
 		assertThat(apply(b, 1, 1000, 1, "{\"s\":\"b\"}")).isEqualTo("NEW_RUN");
 	}
+
+	/**
+	 * 18 digits exceed a double's exact integer range (~2^53): a script that stores the marker as a
+	 * Lua number would round-trip it through {@code tostring}'s {@code %.14g} and hand back something
+	 * else, e.g. {@code "1.2345678901235e+17"}. The marker must come back byte for byte.
+	 */
+	@Test
+	void markerIsStoredVerbatimNotAsALuaNumber() {
+		long session = nextSession();
+		long hugeRunId = 123456789012345678L;
+
+		assertThat(apply(session, 1, hugeRunId, 1, "{\"v\":1}")).isEqualTo("NEW_RUN");
+		assertThat(redisTemplate.opsForValue().get(markerKey(session))).isEqualTo(String.valueOf(hugeRunId));
+	}
 }

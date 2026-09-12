@@ -14,7 +14,9 @@ redis.call('DEL', verKey)
 
 local markerRaw = redis.call('GET', markerKey)
 if markerRaw then
-	redis.call('SET', markerKey, tonumber(markerRaw) + 1, 'KEEPTTL')
+	-- string.format('%d', ...), not the bare Lua number: SET would otherwise print it with
+	-- tostring's %.14g, exact for today's millisecond values only by luck of their width.
+	redis.call('SET', markerKey, string.format('%d', tonumber(markerRaw) + 1), 'KEEPTTL')
 end
 
 return 'OK'
