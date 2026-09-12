@@ -32,3 +32,10 @@ logging:
       max-file-size: 500MB
       total-size-cap: 2GB
       max-history: 5
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # health for a probe, prometheus for the scrape; metrics stays for reading a meter by hand.
+        include: health,info,metrics,prometheus

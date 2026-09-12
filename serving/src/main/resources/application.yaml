@@ -61,3 +61,10 @@ blob-store:
 logging:
   file:
     name: logs/serving.log
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # health for a probe, prometheus for the scrape; metrics stays for reading a meter by hand.
+        include: health,info,metrics,prometheus
