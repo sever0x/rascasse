@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: opentelemetry-processor
+  kafka:
+    bootstrap-servers: localhost:9092
+    streams:
+      application-id: f1-processor
+      replication-factor: 1
+      state-dir: ./kafka-streams
+      properties:
+        processing.guarantee: at_least_once
+        num.stream.threads: 2
+
+processor:
+  store-type: memory
+
+logging:
+  file:
+    name: logs/processor.log
+  logback:
+    rollingpolicy:
+      max-file-size: 500MB
+      total-size-cap: 2GB
+      max-history: 5

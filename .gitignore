@@ -36,3 +36,4 @@ build/
 blob-store/
 docs/
 logs/
+kafka-streams/
