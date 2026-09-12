@@ -19,6 +19,8 @@ import org.apache.kafka.streams.state.KeyValueBytesStoreSupplier;
 import org.apache.kafka.streams.state.KeyValueStore;
 import org.apache.kafka.streams.state.StoreBuilder;
 import org.apache.kafka.streams.state.Stores;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Map;
 
@@ -33,6 +35,8 @@ import java.util.Map;
  * does not set, and startup fails instead of silently picking the wrong wire format.
  */
 public final class LeaderboardTopology {
+
+	private static final Logger LOG = LoggerFactory.getLogger(LeaderboardTopology.class);
 
 	private static final int ROSTER_PARTITIONS = 20;
 
@@ -51,7 +55,14 @@ public final class LeaderboardTopology {
 				// Dropped before the re-key, not inside the processor: the key selector runs first, and
 				// a record with no readable driver number has no key to be re-partitioned under. An
 				// exception here would reach processing.exception.handler and kill the stream thread.
-				.filter((key, event) -> Payloads.driverNumber(event) != null)
+				.filter((key, event) -> {
+					if (Payloads.driverNumber(event) != null) {
+						return true;
+					}
+					LOG.warn("Roster record for session {} carries no driver number this build can read, dropped",
+							event.sessionKey());
+					return false;
+				})
 				.selectKey((key, event) -> String.valueOf(Payloads.driverNumber(event)))
 				.repartition(Repartitioned.<String, RawEvent>as("roster")
 						.withKeySerde(Serdes.String())
