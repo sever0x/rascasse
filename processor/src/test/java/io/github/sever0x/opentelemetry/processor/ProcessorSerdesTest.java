@@ -43,7 +43,7 @@ class ProcessorSerdesTest {
 				.position(3).positionAnchor(5).positionAt(eventTime)
 				.gapToLeader("+1.5").intervalsAt(eventTime)
 				.lapNumber(12).heldLap(12, 84.594).lastLap("1:24.594")
-				.stint(2, 10, "HARD", 3).tyreAge(5)
+				.stint(2, 10, "HARD", 3)
 				.build();
 
 		byte[] bytes = serde.serializer().serialize("driver-state", state);

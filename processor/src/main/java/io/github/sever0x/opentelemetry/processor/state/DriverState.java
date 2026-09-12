@@ -37,13 +37,12 @@ public record DriverState(
 		@Nullable String tyre,
 		@Nullable Integer stintNumber,
 		@Nullable Integer stintLapStart,
-		@Nullable Integer tyreAgeAtStart,
-		@Nullable Integer tyreAge
+		@Nullable Integer tyreAgeAtStart
 ) {
 
 	public static DriverState initial(Instant runId) {
 		return new DriverState(runId, 0L, null, null, null, null, null, null, null, null,
-				null, null, null, null, null, null, null, null, null, null, null);
+				null, null, null, null, null, null, null, null, null, null);
 	}
 
 	public Builder toBuilder() {
@@ -64,7 +63,7 @@ public record DriverState(
 		Integer positionDelta = position == null || positionAnchor == null ? null : positionAnchor - position;
 		return new EnrichedRow(key.sessionKey(), key.driverNumber(), runId, version, eventTime,
 				code, fullName, teamName, teamColour, position, positionDelta,
-				gapToLeader, lapNumber, lastLap, tyre, tyreAge);
+				gapToLeader, lapNumber, lastLap, tyre, ageOfTyre());
 	}
 
 	/**
@@ -109,7 +108,6 @@ public record DriverState(
 		private Integer stintNumber;
 		private Integer stintLapStart;
 		private Integer tyreAgeAtStart;
-		private Integer tyreAge;
 
 		private Builder(DriverState state) {
 			this.runId = state.runId();
@@ -132,7 +130,6 @@ public record DriverState(
 			this.stintNumber = state.stintNumber();
 			this.stintLapStart = state.stintLapStart();
 			this.tyreAgeAtStart = state.tyreAgeAtStart();
-			this.tyreAge = state.tyreAge();
 		}
 
 		/** Marks one change of the row: the version the readers order rows by, and the time it happened. */
@@ -214,16 +211,11 @@ public record DriverState(
 			return this;
 		}
 
-		public Builder tyreAge(@Nullable Integer tyreAge) {
-			this.tyreAge = tyreAge;
-			return this;
-		}
-
 		public DriverState build() {
 			return new DriverState(runId, version, eventTime, code, fullName, teamName, teamColour,
 					position, positionAnchor, positionAt, gapToLeader, intervalsAt, lapNumber,
 					heldLapNumber, heldLapDuration, lastLap, tyre, stintNumber, stintLapStart,
-					tyreAgeAtStart, tyreAge);
+					tyreAgeAtStart);
 		}
 	}
 }

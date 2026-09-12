@@ -30,6 +30,11 @@ import java.util.zip.GZIPInputStream;
  * snapshot fired before the timeline, then every timeseries record by its own event time. A stint
  * takes the start of the lap it opens, as {@code StintTimeResolver} resolves it; a lap with no start
  * takes the session start, as the reader does.
+ *
+ * <p>One thing here is not the broadcast: records sharing an instant keep the order of the files,
+ * while the merge in replay orders them by a heap and so may hand them over the other way round.
+ * Nothing in the row depends on that order - the two stints a driver can open on lap 1 converge on
+ * the higher stint number either way, which {@code TyreAgeTest} pins.
  */
 final class FixtureRace {
 
@@ -67,8 +72,8 @@ final class FixtureRace {
 			timeseries.add(RawEvent.of(sessionKey, runId, StreamType.STINTS, at, stint));
 		}
 
-		// A stable sort: records sharing an instant - two stints of one driver on lap 1, a whole batch
-		// of positions - keep the order the files give them, as a merge of sorted tapes does.
+		// A stable sort, so records sharing an instant keep the order of the files. See the note on
+		// the class: that is not what the heap in replay guarantees, and no field of the row needs it.
 		timeseries.sort(Comparator.comparing(RawEvent::eventTime));
 		events.addAll(timeseries);
 		return events;
@@ -96,7 +101,7 @@ final class FixtureRace {
 		}
 	}
 
-	/** The last value of a field per driver, for checking what the topology produced against the source. */
+	/** One driver's record of one lap, for checking a lap time on screen against the archive. */
 	static Optional<JsonNode> lapOf(List<JsonNode> laps, int driverNumber, int lapNumber) {
 		return laps.stream()
 				.filter(lap -> lap.get("driver_number").asInt() == driverNumber)

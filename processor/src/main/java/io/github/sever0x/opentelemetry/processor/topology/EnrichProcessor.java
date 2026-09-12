@@ -207,13 +207,12 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 		boolean heldIsThePreviousLap = heldLap != null && heldDuration != null && heldLap == lap - 1;
 		String lastLap = heldIsThePreviousLap ? formatLapTime(heldDuration) : null;
 
-		DriverState applied = state.toBuilder()
+		return state.toBuilder()
 				.changedAt(event.eventTime())
 				.lapNumber(lap)
 				.heldLap(lap, duration)
 				.lastLap(lastLap)
 				.build();
-		return applied.toBuilder().tyreAge(applied.ageOfTyre()).build();
 	}
 
 	/**
@@ -232,14 +231,13 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 			return state;
 		}
 
-		DriverState applied = state.toBuilder()
+		return state.toBuilder()
 				.changedAt(event.eventTime())
 				.stint(stintNumber,
 						Payloads.intField(event.payload(), "lap_start"),
 						Payloads.stringField(event.payload(), "compound"),
 						Payloads.intField(event.payload(), "tyre_age_at_start"))
 				.build();
-		return applied.toBuilder().tyreAge(applied.ageOfTyre()).build();
 	}
 
 	/**
@@ -266,11 +264,15 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 		return Payloads.stringField(payload, "gap_to_leader");
 	}
 
-	/** Seconds as the timing screen writes them: {@code 84.594} is {@code 1:24.594}. */
+	/**
+	 * Seconds as the timing screen writes them: {@code 84.594} is {@code 1:24.594}.
+	 *
+	 * <p>Rounded to whole milliseconds first, then split. Formatting the seconds as a decimal would
+	 * let a value just under a minute round up inside its own field and print {@code 1:60.000}.
+	 */
 	private static String formatLapTime(double seconds) {
-		long minutes = (long) (seconds / 60);
-		double rest = seconds - minutes * 60;
-		return String.format(Locale.ROOT, "%d:%06.3f", minutes, rest);
+		long millis = Math.round(seconds * 1000);
+		return String.format(Locale.ROOT, "%d:%02d.%03d", millis / 60_000, millis % 60_000 / 1000, millis % 1000);
 	}
 
 	/** {@code drivers} is SESSION-keyed, so its driver number is only in the payload; {@code position} carries it in the envelope. */
