@@ -23,8 +23,9 @@ import java.util.Objects;
  *
  * <p><b>Why the run needs an id.</b> One session can be broadcast more than once, and a second run
  * replays the same timeline from the start. A reader that rejects stale deliveries by event time
- * would call every record of that run "from the past". On the pair {@code (runId, eventTime)} a
- * later run wins on the first element whatever its event time, so two runs cannot interleave.
+ * alone would call every record of that run "from the past". A reader guards by {@code runId}
+ * first: a newer run resets what it holds for the key, an older one is dropped outright, and only
+ * within one run does a per-type rule decide whether a record moves its state forward.
  *
  * <p>It is a time rather than a UUID, because the comparison needs older and newer to be defined:
  * the broadcast's start, truncated to milliseconds, and never below the previous run of the same

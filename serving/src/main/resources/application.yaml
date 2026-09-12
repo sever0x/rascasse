@@ -4,42 +4,40 @@ server:
 spring:
   application:
     name: opentelemetry-serving
-  datasource:
-    url: jdbc:postgresql://localhost:5432/f1
-    username: f1
-    password: f1
+  data:
+    redis:
+      host: localhost
+      port: 6379
   kafka:
     bootstrap-servers: localhost:9092
     consumer:
       group-id: serving
       # Only affects a brand-new group: an existing one always resumes from its committed offsets.
-      # It has to be earliest because the roster goes out as a single snapshot before the timeline
-      # starts, and a consumer joining later would never see it.
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # A corrupt record must not wedge the listener in a re-read loop. The delegate's failure is
       # parked in a record header, the container rethrows it, and DefaultErrorHandler treats
-      # DeserializationException as fatal: log, commit, move on. DLT hangs off that handler in phase 4.
+      # DeserializationException as fatal: log, commit, move on. DLT hangs off that handler in the
+      # processor that produces this topic, not here.
       #
       # The opposite failure - a store that is down - must NOT be committed away, so the handler is a
       # bean rather than the framework default: see KafkaErrorHandlerConfig. Nothing under
       # spring.kafka.listener.* configures a back off; the one property-driven retry Boot offers is
       # spring.kafka.retry.topic.*, which moves a failed record to a retry topic and gives up the
-      # per-driver ordering that the 20 partitions of position.raw exist for.
+      # per-driver ordering that the 20 partitions of leaderboard.enriched exist for.
       value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
       properties:
         spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
         # Read into our own class rather than whatever the producer stamped in __TypeId__: the
         # consumer decides what it reads. With headers off the type mapper never runs, so
         # spring.json.trusted.packages would do nothing here - a line that only looks like a guard.
-        spring.json.value.default.type: io.github.sever0x.opentelemetry.event.RawEvent
+        spring.json.value.default.type: io.github.sever0x.opentelemetry.event.EnrichedRow
         spring.json.use.type.headers: false
-        # Topics are declared by KafkaTopicsConfig, which lives in replay. If serving comes up first,
-        # a consumer left to auto-create would make position.raw with one partition instead of twenty.
+        # leaderboard.enriched is declared by the processor. If serving comes up first, a consumer
+        # left to auto-create would make it with one partition instead of twenty.
         allow.auto.create.topics: false
 
 serving:
-  store: postgres
   bucket: f1-telemetry-raw
   replay:
     base-url: http://localhost:8081

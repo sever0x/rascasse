@@ -1,9 +1,9 @@
 package io.github.sever0x.opentelemetry.serving.web;
 
+import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastPhase;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastState;
 import io.github.sever0x.opentelemetry.serving.replay.ReplayLauncher;
-import io.github.sever0x.opentelemetry.serving.store.LeaderboardRow;
 import io.github.sever0x.opentelemetry.serving.store.LeaderboardStore;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -58,7 +58,7 @@ public class LeaderboardController {
 	 */
 	@GetMapping("/{sessionKey}/leaderboard")
 	public LeaderboardResponse leaderboard(@PathVariable long sessionKey) {
-		List<LeaderboardRow> rows = store.snapshot(sessionKey);
+		List<EnrichedRow> rows = store.snapshot(sessionKey);
 		Optional<BroadcastState> state = replayLauncher.state(sessionKey);
 		if (state.isEmpty()) {
 			return new LeaderboardResponse(BroadcastStatus.UNAVAILABLE, rows);
