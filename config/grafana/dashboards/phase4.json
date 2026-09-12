@@ -14,7 +14,7 @@
     {
       "id": 1,
       "type": "timeseries",
-      "title": "Consumer lag per service",
+      "title": "Consumer lag per service (every consumer)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -42,7 +42,7 @@
           "refId": "A"
         }
       ],
-      "description": "The per-partition gauge, not records_lag_max: the max reads NaN while a consumer is idle, and a gap in the graph is not the same as no lag."
+      "description": "The per-partition gauge, not records_lag_max: the max reads NaN while a consumer is idle, and a gap in the graph is not the same as no lag. This sum includes the processor's restore consumer, which is what a pause right after a processor restart looks like; the panel beside it counts input topics only."
     },
     {
       "id": 2,

@@ -1,6 +1,7 @@
 package io.github.sever0x.opentelemetry.replay;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.micrometer.metrics.autoconfigure.MeterRegistryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,7 +18,7 @@ class MetricsConfig {
 
 	@Bean
 	MeterRegistryCustomizer<MeterRegistry> applicationTag(
-			@org.springframework.beans.factory.annotation.Value("${spring.application.name}") String applicationName) {
+			@Value("${spring.application.name}") String applicationName) {
 		return registry -> registry.config().commonTags("application", applicationName);
 	}
 }
