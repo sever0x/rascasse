@@ -1,9 +1,9 @@
 package io.github.sever0x.opentelemetry.serving.web;
 
+import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastPhase;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastState;
 import io.github.sever0x.opentelemetry.serving.replay.ReplayLauncher;
-import io.github.sever0x.opentelemetry.serving.store.LeaderboardRow;
 import io.github.sever0x.opentelemetry.serving.store.LeaderboardStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,7 +56,8 @@ class LeaderboardControllerTest {
 	void setUp() {
 		when(sessionCatalog.isReplayable(SESSION)).thenReturn(true);
 		when(store.snapshot(SESSION)).thenReturn(List.of(
-				new LeaderboardRow(1, "VER", "Max VERSTAPPEN", "Red Bull Racing", "3671C6", 1, RUN)));
+				new EnrichedRow(SESSION, 1, RUN, 1, RUN, "VER", "Max VERSTAPPEN", "Red Bull Racing", "3671C6",
+						1, 0, null, null, null, null, null)));
 	}
 
 	@Test

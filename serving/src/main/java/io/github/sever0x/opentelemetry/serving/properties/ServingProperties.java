@@ -1,7 +1,6 @@
 package io.github.sever0x.opentelemetry.serving.properties;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
@@ -10,12 +9,6 @@ import java.time.Duration;
 @Validated
 @ConfigurationProperties(prefix = "serving")
 public class ServingProperties {
-
-	// A typo here would leave no LeaderboardStore bean at all (implementations are
-	// @ConditionalOnProperty) and fail startup with an unrelated NoSuchBeanDefinitionException;
-	// reject it by name instead, as replay.sink already does.
-	@Pattern(regexp = "postgres", message = "serving.store must be 'postgres'")
-	private String store = "postgres";
 
 	/**
 	 * Archive bucket the session picker lists from; the read plane never writes to it.
@@ -27,14 +20,6 @@ public class ServingProperties {
 	private String bucket;
 
 	private final Replay replay = new Replay();
-
-	public String getStore() {
-		return store;
-	}
-
-	public void setStore(String store) {
-		this.store = store;
-	}
 
 	public String getBucket() {
 		return bucket;
