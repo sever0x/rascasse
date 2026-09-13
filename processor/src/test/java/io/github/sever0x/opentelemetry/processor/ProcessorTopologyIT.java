@@ -14,14 +14,11 @@ import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
-import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.config.ConfigResource;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
-import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.Serializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
-import org.apache.kafka.common.serialization.StringSerializer;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -65,23 +62,22 @@ class ProcessorTopologyIT {
 
 	@BeforeAll
 	static void createSourceTopics() throws Exception {
-		BrokerTopics.createAndAwaitLeaders(kafka.getBootstrapServers(), List.of(
-				new NewTopic(StreamType.POSITION.topic(), 20, (short) 1),
-				new NewTopic(StreamType.INTERVALS.topic(), 20, (short) 1),
-				new NewTopic(StreamType.LAPS.topic(), 20, (short) 1),
-				new NewTopic(StreamType.STINTS.topic(), 20, (short) 1),
-				new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1)));
+		try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
+			admin.createTopics(List.of(
+					new NewTopic(StreamType.POSITION.topic(), 20, (short) 1),
+					new NewTopic(StreamType.INTERVALS.topic(), 20, (short) 1),
+					new NewTopic(StreamType.LAPS.topic(), 20, (short) 1),
+					new NewTopic(StreamType.STINTS.topic(), 20, (short) 1),
+					new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1)
+			)).all().get(30, TimeUnit.SECONDS);
+		}
 	}
 
 	private KafkaProducer<String, byte[]> producer;
 
 	@BeforeEach
 	void setUpProducer() {
-		Map<String, Object> producerProps = Map.of(
-				ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers(),
-				ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
-				ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
-		producer = new KafkaProducer<>(producerProps);
+		producer = new KafkaProducer<>(TestProducers.config(kafka.getBootstrapServers()));
 	}
 
 	@AfterEach

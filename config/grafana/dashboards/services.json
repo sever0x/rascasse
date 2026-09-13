@@ -1,0 +1,310 @@
+{
+  "uid": "f1-services",
+  "title": "F1 replay - services",
+  "tags": [
+    "f1"
+  ],
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(process_uptime_seconds, application)",
+        "refresh": 1,
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "description": "The application tag every service puts on its own meters. Panels match it with =~ so the All option expands to a regex of every name."
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Heap in use",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (application) (jvm_memory_used_bytes{application=~\"$service\", area=\"heap\"})",
+          "legendFormat": "{{application}}",
+          "refId": "A"
+        }
+      ],
+      "description": "Summed over the heap pools, so one line per service rather than one per generation. A sawtooth is normal - it is the collector doing its job. The line to watch is replay while car_data is on air: its merge holds one record per stream, so the floor of the sawtooth should stay flat however long the broadcast runs."
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Time spent in GC pauses",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (application) (rate(jvm_gc_pause_seconds_sum{application=~\"$service\"}[1m]))",
+          "legendFormat": "{{application}}",
+          "refId": "A"
+        }
+      ],
+      "description": "Seconds of pause per second of wall clock, which is why the unit is a percentage. Read it next to the heap panel: a heap that climbs and a pause share that climbs with it mean the service is short of memory, while a climbing heap alone means nothing."
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "CPU per service",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "max": 1,
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "process_cpu_usage{application=~\"$service\"}",
+          "legendFormat": "{{application}}",
+          "refId": "A"
+        }
+      ],
+      "description": "The share of one machine this JVM is using, from 0 to 1. It is the metric an autoscaler reads first, so it is worth learning to read here, where there is one instance of each service and nothing else competes."
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Uptime",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "process_uptime_seconds{application=~\"$service\"}",
+          "legendFormat": "{{application}}",
+          "refId": "A"
+        }
+      ],
+      "description": "A straight climbing line. A drop to zero is a restart, and a restart explains most of the humps on every other panel of both dashboards - the processor rebuilding its store from the changelog, replay losing the phase of a broadcast it was running. Check this panel before believing anything else."
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Kafka send failures and retries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (application) (rate(kafka_producer_record_error_total{application=~\"$service\"}[5m]))",
+          "legendFormat": "{{application}} errors",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (application) (rate(kafka_producer_record_retry_total{application=~\"$service\"}[5m]))",
+          "legendFormat": "{{application}} retries",
+          "refId": "B"
+        }
+      ],
+      "description": "Sends are asynchronous and at-least-once, so a broadcast can keep running while the broker refuses records. Nothing else on either dashboard shows that: the pipeline panels count what was handed to the producer, not what the broker took. Both lines should sit on zero."
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Redis commands a second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (db_operation) (rate(lettuce_seconds_count{application=~\"$service\"}[1m]))",
+          "legendFormat": "{{db_operation}}",
+          "refId": "A"
+        }
+      ],
+      "description": "Only serving talks to Redis, so this stays empty for the other two. EVALSHA is the apply script: one call per row the listener takes off leaderboard.enriched. Its rate should track the rows-a-second panel on the pipeline dashboard."
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Redis command latency (average)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "(sum by (db_operation) (rate(lettuce_seconds_sum{application=~\"$service\"}[5m])) / sum by (db_operation) (rate(lettuce_seconds_count{application=~\"$service\"}[5m]))) > 0",
+          "legendFormat": "{{db_operation}}",
+          "refId": "A"
+        }
+      ],
+      "description": "Sum over count is the average, not a percentile: the meter is a summary and carries no buckets. The window is five minutes and the trailing > 0 drops the commands that were idle, whose average would otherwise be a zero divided by a zero. Every row of the read model goes through EVALSHA, so its latency is the read model's latency."
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "HTTP requests a second",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (application, uri, status) (rate(http_server_requests_seconds_count{application=~\"$service\", uri!~\"/actuator.*\"}[1m]))",
+          "legendFormat": "{{application}} {{uri}} {{status}}",
+          "refId": "A"
+        }
+      ],
+      "description": "The actuator paths are excluded because Prometheus scrapes them every five seconds and would outweigh the real traffic. The uri label is the mapping template, not the path, so every session key falls into one line. A status other than 2xx appearing here is the first sign that the dashboard in the browser is failing."
+    }
+  ],
+  "schemaVersion": 39,
+  "version": 1
+}

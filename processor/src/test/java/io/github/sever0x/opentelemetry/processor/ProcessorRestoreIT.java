@@ -18,16 +18,13 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
-import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
-import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.Deserializer;
 import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.common.serialization.Serializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
-import org.apache.kafka.common.serialization.StringSerializer;
 import org.apache.kafka.streams.KafkaStreams;
 import org.apache.kafka.streams.StreamsBuilder;
 import org.apache.kafka.streams.StreamsConfig;
@@ -136,13 +133,16 @@ class ProcessorRestoreIT {
 	}
 
 	private void createTopics() throws Exception {
-		BrokerTopics.createAndAwaitLeaders(kafka.getBootstrapServers(), List.of(
-				new NewTopic(StreamType.POSITION.topic(), 20, (short) 1),
-				new NewTopic(StreamType.INTERVALS.topic(), 20, (short) 1),
-				new NewTopic(StreamType.LAPS.topic(), 20, (short) 1),
-				new NewTopic(StreamType.STINTS.topic(), 20, (short) 1),
-				new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1),
-				new NewTopic(Topics.LEADERBOARD_ENRICHED, 20, (short) 1)));
+		try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
+			admin.createTopics(List.of(
+					new NewTopic(StreamType.POSITION.topic(), 20, (short) 1),
+					new NewTopic(StreamType.INTERVALS.topic(), 20, (short) 1),
+					new NewTopic(StreamType.LAPS.topic(), 20, (short) 1),
+					new NewTopic(StreamType.STINTS.topic(), 20, (short) 1),
+					new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1),
+					new NewTopic(Topics.LEADERBOARD_ENRICHED, 20, (short) 1)
+			)).all().get(60, TimeUnit.SECONDS);
+		}
 	}
 
 	/**
@@ -152,12 +152,7 @@ class ProcessorRestoreIT {
 	 */
 	private void produce(List<RawEvent> events) throws Exception {
 		Serializer<RawEvent> serializer = ProcessorSerdes.rawEvent().serializer();
-		Map<String, Object> config = Map.of(
-				ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers(),
-				ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
-				ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class,
-				ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 60_000);
-		try (KafkaProducer<String, byte[]> producer = new KafkaProducer<>(config)) {
+		try (KafkaProducer<String, byte[]> producer = new KafkaProducer<>(TestProducers.config(kafka.getBootstrapServers()))) {
 			List<Future<RecordMetadata>> sent = new ArrayList<>(events.size());
 			for (RawEvent event : events) {
 				String topic = StreamType.byId(event.type()).topic();

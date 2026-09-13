@@ -52,7 +52,7 @@ public class DeadLetterConfig {
 	}
 
 	/**
-	 * A plain-bytes template for the recoverer: the record that failed deserialization is, by
+	 * A plain-bytes producer for the recoverer: the record that failed deserialization is, by
 	 * definition, bytes the topology's own serdes could not turn into an object, so the dead letter is
 	 * published as-is rather than re-encoded.
 	 *
@@ -61,13 +61,23 @@ public class DeadLetterConfig {
 	 * {@code @ServiceConnection} is one), which Boot's own producer factory bean applies as a second,
 	 * separate step. Skipping it here would point this producer at the configured bootstrap servers
 	 * instead of the ones actually in use.
+	 *
+	 * <p>The factory is a bean of its own so the context closes its producer. A {@code KafkaTemplate}
+	 * built on a factory it did not create does not close that factory, and the producer would outlive
+	 * the context. The bean also replaces Boot's own producer factory, which nothing here uses.
 	 */
 	@Bean
-	public KafkaTemplate<byte[], byte[]> dltKafkaTemplate(KafkaProperties kafkaProperties, KafkaConnectionDetails connectionDetails) {
+	public DefaultKafkaProducerFactory<byte[], byte[]> dltProducerFactory(KafkaProperties kafkaProperties,
+			KafkaConnectionDetails connectionDetails) {
 		Map<String, Object> producerProperties = kafkaProperties.buildProducerProperties();
 		producerProperties.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, connectionDetails.getProducer().getBootstrapServers());
 		producerProperties.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
 		producerProperties.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
-		return new KafkaTemplate<>(new DefaultKafkaProducerFactory<>(producerProperties));
+		return new DefaultKafkaProducerFactory<>(producerProperties);
+	}
+
+	@Bean
+	public KafkaTemplate<byte[], byte[]> dltKafkaTemplate(DefaultKafkaProducerFactory<byte[], byte[]> dltProducerFactory) {
+		return new KafkaTemplate<>(dltProducerFactory);
 	}
 }
