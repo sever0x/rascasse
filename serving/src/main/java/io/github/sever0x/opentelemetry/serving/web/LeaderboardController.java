@@ -1,9 +1,9 @@
 package io.github.sever0x.opentelemetry.serving.web;
 
+import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastPhase;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastState;
 import io.github.sever0x.opentelemetry.serving.replay.ReplayLauncher;
-import io.github.sever0x.opentelemetry.serving.store.LeaderboardRow;
 import io.github.sever0x.opentelemetry.serving.store.LeaderboardStore;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,11 +25,14 @@ public class LeaderboardController {
 	private final LeaderboardStore store;
 	private final SessionCatalog sessionCatalog;
 	private final ReplayLauncher replayLauncher;
+	private final LeaderboardStream stream;
 
-	public LeaderboardController(LeaderboardStore store, SessionCatalog sessionCatalog, ReplayLauncher replayLauncher) {
+	public LeaderboardController(LeaderboardStore store, SessionCatalog sessionCatalog, ReplayLauncher replayLauncher,
+			LeaderboardStream stream) {
 		this.store = store;
 		this.sessionCatalog = sessionCatalog;
 		this.replayLauncher = replayLauncher;
+		this.stream = stream;
 	}
 
 	@GetMapping
@@ -58,7 +61,7 @@ public class LeaderboardController {
 	 */
 	@GetMapping("/{sessionKey}/leaderboard")
 	public LeaderboardResponse leaderboard(@PathVariable long sessionKey) {
-		List<LeaderboardRow> rows = store.snapshot(sessionKey);
+		List<EnrichedRow> rows = store.snapshot(sessionKey);
 		Optional<BroadcastState> state = replayLauncher.state(sessionKey);
 		if (state.isEmpty()) {
 			return new LeaderboardResponse(BroadcastStatus.UNAVAILABLE, rows);
@@ -99,6 +102,9 @@ public class LeaderboardController {
 					.body(new LeaderboardResponse(BroadcastStatus.UNAVAILABLE, store.snapshot(sessionKey)));
 		}
 		store.resetSession(sessionKey);
+		// Open connections are told at once, rather than finding out when the new run's first row
+		// arrives: until then the table on screen is the finished order of the run just stopped.
+		stream.onReset(sessionKey);
 		if (!replayLauncher.start(sessionKey)) {
 			return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
 					.body(new LeaderboardResponse(BroadcastStatus.UNAVAILABLE, List.of()));

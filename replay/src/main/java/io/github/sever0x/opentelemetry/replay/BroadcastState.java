@@ -9,9 +9,10 @@ import java.time.Instant;
  * The body of {@code GET /replay/{sessionKey}} and the answer {@code Orchestrator} gives about one
  * session.
  *
- * <p>{@code runId} is the broadcast wall-clock start - the same mark every {@code RawEvent} of the
- * run carries, so a reader can line its read-model up against the run that filled it. It is also the
- * moment the broadcast began, which is why there is no separate start field.
+ * <p>{@code runId} is the id minted when the broadcast started - the same mark every
+ * {@code RawEvent} of the run carries, so a reader can line its read-model up against the run that
+ * filled it. It is also the moment the broadcast began, which is why there is no separate start
+ * field.
  *
  * <p>{@code running} rides along because it is what the older status endpoints already read, and one
  * derived boolean is cheaper than a second round-trip for callers that need nothing else.

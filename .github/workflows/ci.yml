@@ -19,6 +19,8 @@ jobs:
   java:
     name: Maven verify
     runs-on: ubuntu-latest
+    # A test stuck on a broker would otherwise hold the runner up to GitHub's six-hour limit.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -81,6 +83,10 @@ jobs:
       - name: Lint
         working-directory: frontend
         run: npm run lint
+
+      - name: Test
+        working-directory: frontend
+        run: npm test
 
       - name: Build
         working-directory: frontend

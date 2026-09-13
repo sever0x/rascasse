@@ -33,6 +33,12 @@ h1 {
 	width: 3rem;
 }
 
+/* A stale table means the stream is reconnecting: the rows on screen are the last ones received,
+   not necessarily current. */
+.leaderboard.stale {
+	opacity: 0.5;
+}
+
 .colour {
 	display: inline-block;
 	width: 0.6rem;

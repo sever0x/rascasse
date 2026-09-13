@@ -11,8 +11,11 @@ import {useEffect, useState} from 'react';
  *
  * The `cancelled` flag drops an answer that arrives after the cleanup. `StrictMode` fires the
  * effect twice in dev, so the flag also keeps the first run from writing state after its teardown.
+ *
+ * Reports the whole selected session, not just its key, so the caller has `sessionType` without a
+ * second lookup.
  */
-export default function SessionPicker({sessionKey, onChange}) {
+export default function SessionPicker({session, onChange}) {
 	const [sessions, setSessions] = useState([]);
 
 	useEffect(() => {
@@ -43,12 +46,17 @@ export default function SessionPicker({sessionKey, onChange}) {
 
 	const options = Array.isArray(sessions) ? sessions : [];
 
+	const handleChange = (event) => {
+		const key = Number(event.target.value) || null;
+		onChange(options.find(candidate => candidate.sessionKey === key) ?? null);
+	};
+
 	return (
-		<select value={sessionKey ?? ''} onChange={event => onChange(Number(event.target.value) || null)}>
+		<select value={session?.sessionKey ?? ''} onChange={handleChange}>
 			<option value="">Select a session</option>
-			{options.map(session => (
-				<option key={session.sessionKey} value={session.sessionKey}>
-					{session.year} {session.country} - {session.sessionName}
+			{options.map(candidate => (
+				<option key={candidate.sessionKey} value={candidate.sessionKey}>
+					{candidate.year} {candidate.country} - {candidate.sessionName}
 				</option>
 			))}
 		</select>

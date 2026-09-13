@@ -41,23 +41,54 @@ services:
       kafka:
         condition: service_healthy
 
-  postgres:
-    image: postgres:17-alpine
-    container_name: postgres
+  redis:
+    # Tag pinned and pulled to confirm it exists (docker pull redis:7.4-alpine).
+    image: redis:7.4-alpine
+    container_name: redis
     ports:
-      - "5432:5432"
-    environment:
-      POSTGRES_DB: f1
-      POSTGRES_USER: f1
-      POSTGRES_PASSWORD: f1
-    volumes:
-      - pg-data:/var/lib/postgresql/data
+      - "6379:6379"
+    command: [ "redis-server", "--save", "", "--appendonly", "no" ]
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U f1 -d f1" ]
+      test: [ "CMD-SHELL", "redis-cli ping | grep -q PONG" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:v3.7.0
+    container_name: prometheus
+    # 9090 on the host belongs to kafka-ui, so the scrape UI moves to 9091.
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -q -O- http://localhost:9090/-/healthy || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      # A local stand with no users: the dashboard opens without a login.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+    volumes:
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -q -O- http://localhost:3000/api/health || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 10
 
 volumes:
   kafka-data:
-  pg-data:

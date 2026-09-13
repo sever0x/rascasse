@@ -1,9 +1,9 @@
 package io.github.sever0x.opentelemetry.serving.web;
 
+import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastPhase;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastState;
 import io.github.sever0x.opentelemetry.serving.replay.ReplayLauncher;
-import io.github.sever0x.opentelemetry.serving.store.LeaderboardRow;
 import io.github.sever0x.opentelemetry.serving.store.LeaderboardStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,11 +52,15 @@ class LeaderboardControllerTest {
 	@MockitoBean
 	ReplayLauncher replayLauncher;
 
+	@MockitoBean
+	LeaderboardStream stream;
+
 	@BeforeEach
 	void setUp() {
 		when(sessionCatalog.isReplayable(SESSION)).thenReturn(true);
 		when(store.snapshot(SESSION)).thenReturn(List.of(
-				new LeaderboardRow(1, "VER", "Max VERSTAPPEN", "Red Bull Racing", "3671C6", 1, RUN)));
+				new EnrichedRow(SESSION, 1, RUN, 1, RUN, "VER", "Max VERSTAPPEN", "Red Bull Racing", "3671C6",
+						1, 0, null, null, null, null, null)));
 	}
 
 	@Test
@@ -155,6 +159,20 @@ class LeaderboardControllerTest {
 		order.verify(replayLauncher).stop(SESSION);
 		order.verify(store).resetSession(SESSION);
 		order.verify(replayLauncher).start(SESSION);
+	}
+
+	/** A restart must reach open tabs, not just the row store; {@link LeaderboardStream#onReset} is that path. */
+	@Test
+	void restartResetsTheStream() throws Exception {
+		when(replayLauncher.stop(SESSION)).thenReturn(true);
+		when(replayLauncher.start(SESSION)).thenReturn(true);
+
+		mockMvc.perform(post("/api/sessions/{key}/restart", SESSION))
+				.andExpect(status().isAccepted());
+
+		var order = org.mockito.Mockito.inOrder(store, stream);
+		order.verify(store).resetSession(SESSION);
+		order.verify(stream).onReset(SESSION);
 	}
 
 	/**

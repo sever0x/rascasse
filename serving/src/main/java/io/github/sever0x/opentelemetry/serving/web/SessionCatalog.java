@@ -45,6 +45,6 @@ public class SessionCatalog {
 
 	private static SessionSummary toSummary(SessionIndex.Entry entry) {
 		return new SessionSummary(entry.sessionKey(), entry.year(), entry.country(), entry.circuit(),
-				entry.sessionName(), entry.dateStart());
+				entry.sessionName(), entry.sessionType(), entry.dateStart());
 	}
 }

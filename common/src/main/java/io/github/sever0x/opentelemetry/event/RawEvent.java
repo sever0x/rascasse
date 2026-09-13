@@ -1,10 +1,10 @@
 package io.github.sever0x.opentelemetry.event;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
-import jakarta.annotation.Nullable;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
+import java.util.Objects;
 
 /**
  * The Kafka contract for one replayed OpenF1 record
@@ -23,25 +23,30 @@ import java.time.Instant;
  *
  * <p><b>Why the run needs an id.</b> One session can be broadcast more than once, and a second run
  * replays the same timeline from the start. A reader that rejects stale deliveries by event time
- * would call every record of that run "from the past". On the pair {@code (runId, eventTime)} a
- * later run wins on the first element whatever its event time, so two runs cannot interleave.
+ * alone would call every record of that run "from the past". A reader guards by {@code runId}
+ * first: a newer run resets what it holds for the key, an older one is dropped outright, and only
+ * within one run does a per-type rule decide whether a record moves its state forward.
  *
- * <p>It is the broadcast's wall-clock start rather than a UUID, because the comparison needs
- * older and newer to be defined. It inherits what wall clocks are weak at: a step backwards during
- * a broadcast makes the next run look older than the one before it.
+ * <p>It is a time rather than a UUID, because the comparison needs older and newer to be defined:
+ * the broadcast's start, truncated to milliseconds, and never below the previous run of the same
+ * session plus one millisecond. The limit: replay keeps that previous run in memory, so after a
+ * replay restart a clock stepped backwards still mints an id older than the last run.
  *
- * <p>{@code null} on a record produced before this field existed. A reader must take that as the
- * oldest possible run and not as an unknown - a {@code null} reaching a comparison is how a
- * read-model wedges silently.
+ * <p>{@code runId} is never {@code null}: the compact constructor rejects it, and a record read
+ * without one fails to deserialize.
  */
 public record RawEvent(
 		long sessionKey,
-		@Nullable Instant runId,
+		Instant runId,
 		Integer driverNumber,
 		String type,
 		Instant eventTime,
 		JsonNode payload
 ) {
+
+	public RawEvent {
+		Objects.requireNonNull(runId, "runId");
+	}
 
 	/**
 	 * Builds an envelope from a raw OpenF1 record, deriving {@code driverNumber} (only for DRIVER-keyed

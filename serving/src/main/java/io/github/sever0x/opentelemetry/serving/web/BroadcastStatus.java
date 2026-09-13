@@ -2,6 +2,9 @@ package io.github.sever0x.opentelemetry.serving.web;
 
 import com.fasterxml.jackson.annotation.JsonValue;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastPhase;
+import io.github.sever0x.opentelemetry.serving.replay.BroadcastState;
+
+import java.util.Optional;
 
 /**
  * Why the leaderboard looks the way it does. An empty row list on its own means four different
@@ -53,6 +56,21 @@ public enum BroadcastStatus {
 			case CANCELLED, RELEASED -> BroadcastStatus.STOPPED;
 			case FAILED -> BroadcastStatus.FAILED;
 		};
+	}
+
+	/**
+	 * The status carried in a stream frame - a tick's own reading of replay's phase.
+	 *
+	 * <p>Unlike {@link #of}, IDLE is a real answer here rather than a case to reject: a tick never
+	 * triggers a broadcast, so a session nobody has started reads as STOPPED, the same as one that
+	 * ran and was stopped by hand.
+	 */
+	static BroadcastStatus forStream(Optional<BroadcastState> state) {
+		if (state.isEmpty()) {
+			return UNAVAILABLE;
+		}
+		BroadcastPhase phase = state.get().phase();
+		return phase == BroadcastPhase.IDLE ? STOPPED : of(phase);
 	}
 
 	@JsonValue

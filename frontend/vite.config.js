@@ -1,4 +1,4 @@
-import {defineConfig} from 'vite';
+import {defineConfig} from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 // The API is proxied rather than opened up with CORS on the controller: in production the page and
@@ -11,5 +11,10 @@ export default defineConfig({
 		proxy: {
 			'/api': 'http://localhost:8080'
 		}
+	},
+	test: {
+		environment: 'jsdom',
+		globals: true,
+		css: false
 	}
 });

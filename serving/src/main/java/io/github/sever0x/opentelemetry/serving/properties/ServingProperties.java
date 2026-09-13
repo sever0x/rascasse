@@ -1,7 +1,6 @@
 package io.github.sever0x.opentelemetry.serving.properties;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
@@ -10,12 +9,6 @@ import java.time.Duration;
 @Validated
 @ConfigurationProperties(prefix = "serving")
 public class ServingProperties {
-
-	// A typo here would leave no LeaderboardStore bean at all (implementations are
-	// @ConditionalOnProperty) and fail startup with an unrelated NoSuchBeanDefinitionException;
-	// reject it by name instead, as replay.sink already does.
-	@Pattern(regexp = "postgres", message = "serving.store must be 'postgres'")
-	private String store = "postgres";
 
 	/**
 	 * Archive bucket the session picker lists from; the read plane never writes to it.
@@ -28,13 +21,7 @@ public class ServingProperties {
 
 	private final Replay replay = new Replay();
 
-	public String getStore() {
-		return store;
-	}
-
-	public void setStore(String store) {
-		this.store = store;
-	}
+	private final Stream stream = new Stream();
 
 	public String getBucket() {
 		return bucket;
@@ -46,6 +33,10 @@ public class ServingProperties {
 
 	public Replay getReplay() {
 		return replay;
+	}
+
+	public Stream getStream() {
+		return stream;
 	}
 
 	/** Where the broadcast trigger lives and how long a viewer's request may wait on it. */
@@ -103,6 +94,65 @@ public class ServingProperties {
 
 		public void setTriggerWindow(Duration triggerWindow) {
 			this.triggerWindow = triggerWindow;
+		}
+	}
+
+	/** How often the leaderboard stream ticks, checks status and pings, and how long a connection lives. */
+	public static class Stream {
+
+		/** How often {@code LeaderboardStream.tick()} runs: the pace of delta frames. */
+		private Duration tickInterval = Duration.ofMillis(250);
+
+		/** How often a tick re-reads replay's phase to look for a status change. */
+		private Duration statusInterval = Duration.ofSeconds(1);
+
+		/** How often a quiet connection gets an SSE comment to keep it from being taken for dead. */
+		private Duration pingInterval = Duration.ofSeconds(15);
+
+		/** {@link org.springframework.web.servlet.mvc.method.annotation.SseEmitter} timeout. */
+		private Duration emitterTimeout = Duration.ofMinutes(30);
+
+		/** Off in a test that calls {@code tick()} itself, so nothing else ticks it concurrently. */
+		private boolean schedulerEnabled = true;
+
+		public Duration getTickInterval() {
+			return tickInterval;
+		}
+
+		public void setTickInterval(Duration tickInterval) {
+			this.tickInterval = tickInterval;
+		}
+
+		public Duration getStatusInterval() {
+			return statusInterval;
+		}
+
+		public void setStatusInterval(Duration statusInterval) {
+			this.statusInterval = statusInterval;
+		}
+
+		public Duration getPingInterval() {
+			return pingInterval;
+		}
+
+		public void setPingInterval(Duration pingInterval) {
+			this.pingInterval = pingInterval;
+		}
+
+		public Duration getEmitterTimeout() {
+			return emitterTimeout;
+		}
+
+		public void setEmitterTimeout(Duration emitterTimeout) {
+			this.emitterTimeout = emitterTimeout;
+		}
+
+		public boolean isSchedulerEnabled() {
+			return schedulerEnabled;
+		}
+
+		public void setSchedulerEnabled(boolean schedulerEnabled) {
+			this.schedulerEnabled = schedulerEnabled;
 		}
 	}
 }
