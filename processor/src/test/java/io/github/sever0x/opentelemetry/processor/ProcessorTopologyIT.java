@@ -29,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
@@ -48,9 +49,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Runs the real topology against a Testcontainers Kafka, on the twenty real partitions {@code position}
  * and {@code roster} must agree on - the one thing {@code TopologyTestDriver}'s single partition cannot
  * exercise.
+ *
+ * <p>The context is closed with the class. The test context cache would otherwise keep the topology
+ * running for the rest of the JVM, retrying a broker that stopped with this class and filling the log
+ * of every test after it.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
+@DirtiesContext
 class ProcessorTopologyIT {
 
 	@Container
@@ -59,15 +65,12 @@ class ProcessorTopologyIT {
 
 	@BeforeAll
 	static void createSourceTopics() throws Exception {
-		try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
-			admin.createTopics(List.of(
-					new NewTopic(StreamType.POSITION.topic(), 20, (short) 1),
-					new NewTopic(StreamType.INTERVALS.topic(), 20, (short) 1),
-					new NewTopic(StreamType.LAPS.topic(), 20, (short) 1),
-					new NewTopic(StreamType.STINTS.topic(), 20, (short) 1),
-					new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1)
-			)).all().get(30, TimeUnit.SECONDS);
-		}
+		BrokerTopics.createAndAwaitLeaders(kafka.getBootstrapServers(), List.of(
+				new NewTopic(StreamType.POSITION.topic(), 20, (short) 1),
+				new NewTopic(StreamType.INTERVALS.topic(), 20, (short) 1),
+				new NewTopic(StreamType.LAPS.topic(), 20, (short) 1),
+				new NewTopic(StreamType.STINTS.topic(), 20, (short) 1),
+				new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1)));
 	}
 
 	private KafkaProducer<String, byte[]> producer;

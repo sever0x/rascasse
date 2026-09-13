@@ -10,6 +10,7 @@ import io.github.sever0x.opentelemetry.processor.topology.LeaderboardTopology;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -34,6 +35,7 @@ import org.apache.kafka.streams.TestInputTopic;
 import org.apache.kafka.streams.TopologyTestDriver;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
@@ -47,6 +49,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -73,6 +76,7 @@ class ProcessorRestoreIT {
 	static KafkaContainer kafka = new KafkaContainer("apache/kafka:4.3.1");
 
 	@Test
+	@Timeout(value = 10, unit = TimeUnit.MINUTES)
 	void restoredStateMatchesTheUninterruptedRun() throws Exception {
 		List<RawEvent> events = FixtureRace.events(PRACTICE, RUN, SESSION_START, false);
 		Map<Integer, EnrichedRow> expected = playedInOneGo(events);
@@ -132,30 +136,37 @@ class ProcessorRestoreIT {
 	}
 
 	private void createTopics() throws Exception {
-		try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
-			admin.createTopics(List.of(
-					new NewTopic(StreamType.POSITION.topic(), 20, (short) 1),
-					new NewTopic(StreamType.INTERVALS.topic(), 20, (short) 1),
-					new NewTopic(StreamType.LAPS.topic(), 20, (short) 1),
-					new NewTopic(StreamType.STINTS.topic(), 20, (short) 1),
-					new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1),
-					new NewTopic(Topics.LEADERBOARD_ENRICHED, 20, (short) 1)
-			)).all().get(60, TimeUnit.SECONDS);
-		}
+		BrokerTopics.createAndAwaitLeaders(kafka.getBootstrapServers(), List.of(
+				new NewTopic(StreamType.POSITION.topic(), 20, (short) 1),
+				new NewTopic(StreamType.INTERVALS.topic(), 20, (short) 1),
+				new NewTopic(StreamType.LAPS.topic(), 20, (short) 1),
+				new NewTopic(StreamType.STINTS.topic(), 20, (short) 1),
+				new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1),
+				new NewTopic(Topics.LEADERBOARD_ENRICHED, 20, (short) 1)));
 	}
 
-	private void produce(List<RawEvent> events) {
+	/**
+	 * Sends every record and fails on the first one the broker did not take. {@code flush()} returns
+	 * after a batch expires as well, so without the futures a lost record would only show up later as a
+	 * state that differs from the uninterrupted run.
+	 */
+	private void produce(List<RawEvent> events) throws Exception {
 		Serializer<RawEvent> serializer = ProcessorSerdes.rawEvent().serializer();
 		Map<String, Object> config = Map.of(
 				ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers(),
 				ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
-				ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
+				ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class,
+				ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 60_000);
 		try (KafkaProducer<String, byte[]> producer = new KafkaProducer<>(config)) {
+			List<Future<RecordMetadata>> sent = new ArrayList<>(events.size());
 			for (RawEvent event : events) {
 				String topic = StreamType.byId(event.type()).topic();
-				producer.send(new ProducerRecord<>(topic, keyOf(event), serializer.serialize(topic, event)));
+				sent.add(producer.send(new ProducerRecord<>(topic, keyOf(event), serializer.serialize(topic, event))));
 			}
 			producer.flush();
+			for (Future<RecordMetadata> future : sent) {
+				future.get(90, TimeUnit.SECONDS);
+			}
 		}
 	}
 
