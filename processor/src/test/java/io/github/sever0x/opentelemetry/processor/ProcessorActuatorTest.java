@@ -20,7 +20,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * systems this module talks to are disabled.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-		"spring.kafka.streams.auto-startup=false"
+		"spring.kafka.streams.auto-startup=false",
+		"spring.kafka.admin.auto-create=false"
 })
 class ProcessorActuatorTest {
 
