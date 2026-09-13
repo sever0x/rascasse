@@ -21,7 +21,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
 		"replay.autorun=false",
-		"blob-store.local.root-directory=${java.io.tmpdir}/actuator-replay"
+		"blob-store.local.root-directory=${java.io.tmpdir}/actuator-replay",
+		"spring.kafka.admin.auto-create=false"
 })
 class ReplayActuatorTest {
 
