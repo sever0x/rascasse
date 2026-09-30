@@ -163,7 +163,8 @@ function Badges({row, facts, blueFlag}) {
  *
  * Before the start the block is titled "Grid": the first `position` records of a race are the
  * starting grid. `scheduledLaps` is the race distance of the selected session, when serving knows
- * it; without it the lap counter shows the leader's lap alone.
+ * it; without it the lap counter shows the leader's lap alone. The counter stops at the distance:
+ * the leader's lap back to the pits after the flag is one lap more (79 of 78 in Monaco 2023).
  *
  * A `null` field renders as an empty cell everywhere except the gap column (see `gapCellText`).
  */
@@ -184,7 +185,7 @@ export default function LeaderboardTable({rows, sessionType, stale, session = nu
 			<div className="tower-header">
 				<h2>{session?.phase === 'NOT_STARTED' ? 'Grid' : 'Timing'}</h2>
 				{isRace && leaderLap != null && (
-					<span className="lap-counter">{scheduledLaps != null ? `LAP ${leaderLap}/${scheduledLaps}` : `LAP ${leaderLap}`}</span>
+					<span className="lap-counter">{scheduledLaps != null ? `LAP ${Math.min(leaderLap, scheduledLaps)}/${scheduledLaps}` : `LAP ${leaderLap}`}</span>
 				)}
 			</div>
 			<table className={stale ? 'leaderboard stale' : 'leaderboard'}>

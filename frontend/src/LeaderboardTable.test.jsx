@@ -439,6 +439,36 @@ describe('LeaderboardTable', () => {
 		expect(screen.queryByText('LAP 34/78')).not.toBeNull();
 	});
 
+	it('lapCounterNeverPassesTheScheduledDistance', () => {
+		// Monaco 2023: the leader's lap back to the pits after the flag is lap 79 of a 78-lap race.
+		const {container} = render(
+			<LeaderboardTable
+				rows={[row({driverNumber: 1, code: 'VER', position: 1, lapNumber: 79})]}
+				sessionType="Race"
+				scheduledLaps={78}
+			/>
+		);
+		expect(screen.queryByText('LAP 78/78')).not.toBeNull();
+		expect(container.querySelector('.lap-counter')?.textContent).toBe('LAP 78/78');
+	});
+
+	it('lastLapIsWhiteWhenItMatchesTheSessionBestTimeOnAnotherLap', () => {
+		const session = sessionState({
+			sessionBest: {driverNumber: 44, lapNumber: 33, time: '1:15.650'},
+			drivers: {44: facts({best: {driverNumber: 44, lapNumber: 33, time: '1:15.650'}})}
+		});
+		render(
+			<LeaderboardTable
+				rows={[row({driverNumber: 44, code: 'HAM', lapNumber: 41, lastLap: '1:15.650'})]}
+				sessionType="Race"
+				session={session}
+			/>
+		);
+		const lastLap = cellOf('HAM', 'last-lap');
+		expect(lastLap.classList.contains('best-session')).toBe(false);
+		expect(lastLap.classList.contains('best-personal')).toBe(false);
+	});
+
 	it('lapCounterShowsOnlyCurrentWhenScheduledIsMissing', () => {
 		const {container} = render(
 			<LeaderboardTable
