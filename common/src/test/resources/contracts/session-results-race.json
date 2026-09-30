@@ -1,0 +1,20 @@
+{
+  "sessionKey": 9094,
+  "runId": "2026-09-11T10:00:00.123Z",
+  "version": 50,
+  "eventTime": "2023-05-28T14:57:10.585Z",
+  "classification": [
+    {"position": 1, "driverNumber": 1, "laps": 78, "time": "1:48:51.980", "gap": null, "points": 25.0, "q1": null, "q2": null, "q3": null, "status": "CLASSIFIED"},
+    {"position": 2, "driverNumber": 14, "laps": 78, "time": null, "gap": "+27.921", "points": 18.0, "q1": null, "q2": null, "q3": null, "status": "CLASSIFIED"},
+    {"position": 9, "driverNumber": 4, "laps": 77, "time": null, "gap": "+1 LAP", "points": 2.0, "q1": null, "q2": null, "q3": null, "status": "CLASSIFIED"},
+    {"position": 19, "driverNumber": 20, "laps": 70, "time": null, "gap": null, "points": 0.0, "q1": null, "q2": null, "q3": null, "status": "DNF"},
+    {"position": null, "driverNumber": 18, "laps": 53, "time": null, "gap": null, "points": 0.0, "q1": null, "q2": null, "q3": null, "status": "DNF"}
+  ],
+  "grid": [],
+  "drivers": [
+    {"driverNumber": 1, "position": 1, "positionStart": 1, "points": 144.0, "pointsStart": 119.0}
+  ],
+  "teams": [
+    {"teamName": "Red Bull Racing", "position": 1, "positionStart": 1, "points": 249.0, "pointsStart": 224.0}
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "sessionKey": 9090,
+  "runId": "2026-09-11T10:00:00.123Z",
+  "version": 57,
+  "eventTime": "2023-05-27T14:18:31.250Z",
+  "phase": "STARTED",
+  "qualifyingPart": 1,
+  "partClock": {
+    "durationSeconds": 1080,
+    "remainingSeconds": 671.0,
+    "runningSince": "2023-05-27T14:17:00Z"
+  },
+  "knockoutFrom": 16,
+  "eliminatedFrom": null,
+  "trackFlag": "YELLOW",
+  "yellowSectors": [7],
+  "drsEnabled": true,
+  "weather": {
+    "airTemperature": 23.4,
+    "trackTemperature": 45.1,
+    "humidity": 52,
+    "pressure": 1015.2,
+    "windSpeed": 1.8,
+    "windDirection": 187,
+    "rainfall": false
+  },
+  "sessionBest": {
+    "driverNumber": 11,
+    "lapNumber": 1,
+    "time": "1:13.850"
+  },
+  "sessionBestSectors": [
+    {"sector": 1, "driverNumber": 11, "time": "19.802"},
+    {"sector": 2, "driverNumber": 11, "time": "34.316"},
+    {"sector": 3, "driverNumber": 11, "time": "19.732"}
+  ],
+  "drivers": {
+    "11": {
+      "best": {
+        "driverNumber": 11,
+        "lapNumber": 1,
+        "time": "1:13.850"
+      },
+      "bestByPart": {
+        "1": {
+          "driverNumber": 11,
+          "lapNumber": 1,
+          "time": "1:13.850"
+        }
+      },
+      "bestSectors": ["19.802", "34.316", "19.732"],
+      "gapToFastest": null,
+      "penalties": [
+        {"seconds": 5, "at": "2023-05-27T14:18:31Z", "reason": "5 SECOND TIME PENALTY FOR CAR 11 (PER) - CAUSING A COLLISION"}
+      ],
+      "underInvestigation": true,
+      "blackAndWhite": false
+    }
+  }
+}
