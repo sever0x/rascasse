@@ -3,6 +3,9 @@ import SessionPicker from './SessionPicker.jsx';
 import LeaderboardTable from './LeaderboardTable.jsx';
 import RestartButton from './RestartButton.jsx';
 import DashboardLayout from './DashboardLayout.jsx';
+import SessionHeader from './SessionHeader.jsx';
+import FeedPanel from './FeedPanel.jsx';
+import RadioPanel from './RadioPanel.jsx';
 import {BLOCK_IDS} from './blocks.js';
 import {useLiveSession} from './useLiveSession.js';
 import {useBroadcastClock} from './useBroadcastClock.js';
@@ -20,14 +23,21 @@ function inBlock(id, content) {
 /**
  * The dashboard of one session. `summary` is the session picked from the archive list; `live` is
  * everything its stream has sent. Each block sits in the grid under its id from `blocks.js`.
+ *
+ * The header and the radio are keyed by the session key, so another session mounts them fresh: the
+ * header forgets the air time it held for the last session, and the radio starts switched off with
+ * nothing queued.
  */
 export default function App() {
 	const [summary, setSummary] = useState(null);
-	const live = useLiveSession(summary?.sessionKey ?? null);
+	const sessionKey = summary?.sessionKey ?? null;
+	const live = useLiveSession(sessionKey);
 	const clock = useBroadcastClock(live);
 
 	const blocks = Object.fromEntries([
-		inBlock(BLOCK_IDS.SESSION_HEADER, <Placeholder title="Session"/>),
+		inBlock(BLOCK_IDS.SESSION_HEADER, (
+			<SessionHeader key={sessionKey} session={live.session} summary={summary} clock={clock} status={live.status}/>
+		)),
 		inBlock(BLOCK_IDS.TIMING_TOWER, (
 			<LeaderboardTable
 				rows={live.rows}
@@ -39,8 +49,8 @@ export default function App() {
 				clock={clock}
 			/>
 		)),
-		inBlock(BLOCK_IDS.RACE_CONTROL_FEED, <Placeholder title="Race control"/>),
-		inBlock(BLOCK_IDS.TEAM_RADIO, <Placeholder title="Team radio"/>),
+		inBlock(BLOCK_IDS.RACE_CONTROL_FEED, <FeedPanel feed={live.feed} rows={live.rows}/>),
+		inBlock(BLOCK_IDS.TEAM_RADIO, <RadioPanel key={sessionKey} feed={live.feed} rows={live.rows}/>),
 		inBlock(BLOCK_IDS.RESULTS, <Placeholder title="Results"/>)
 	]);
 
@@ -49,7 +59,7 @@ export default function App() {
 			<h1>F1 replay leaderboard</h1>
 			<div className="controls">
 				<SessionPicker session={summary} onChange={setSummary}/>
-				<RestartButton sessionKey={summary?.sessionKey ?? null} onRestarted={live.apply}/>
+				<RestartButton sessionKey={sessionKey} onRestarted={live.apply}/>
 			</div>
 			{live.status && <p className="status">{STATUS_LABEL[live.status] ?? live.status}</p>}
 			<DashboardLayout blocks={blocks}/>
