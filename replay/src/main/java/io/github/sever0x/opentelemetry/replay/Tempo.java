@@ -47,11 +47,12 @@ final class Tempo {
 	 * The playhead of the tick sent at {@code now}, and the next tick due {@link #TICK_INTERVAL} after
 	 * it.
 	 *
-	 * <p>The playhead is the anchor plus the wall time since, times the speed. Two bounds hold it. It
-	 * never passes {@code nextRecord}, the record the run waits for: a sink slower than the tempo
-	 * leaves the run behind, and the tick must not show time the timeline has not reached. It never
-	 * moves back: a record with no time of its own is stamped with the session start, and a tick
-	 * waiting for it must not jump back to that.
+	 * <p>The playhead is the anchor plus the wall time since, times the speed. Two bounds hold it, in
+	 * this order. First it is cut to {@code nextRecord}, the record the run waits for: a sink slower
+	 * than the tempo leaves the run behind, and the tick must not show time the timeline has not
+	 * reached. Then it is raised to the previous tick, and this bound wins: a record with no time of
+	 * its own is stamped with the session start, and a tick waiting for it keeps the time it had
+	 * instead of jumping back to that - so it can stand after {@code nextRecord}.
 	 *
 	 * <p>The next tick counts from {@code now}, not from the time this one was due, so a run that fell
 	 * behind sends no burst to catch up: two ticks are never closer than the interval.

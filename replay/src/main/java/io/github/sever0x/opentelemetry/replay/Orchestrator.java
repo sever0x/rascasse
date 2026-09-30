@@ -347,8 +347,8 @@ public class Orchestrator {
 			doReplay(sessionKey, broadcast);
 			outcome = broadcast.cancelled || Thread.currentThread().isInterrupted() ? BroadcastPhase.CANCELLED : BroadcastPhase.FINISHED;
 		} catch (InterruptedException e) {
-			// Thrown by emit, which answers the cancellation flag rather than the interrupt flag: this
-			// run was stopped even if nothing ever interrupted its thread.
+			// Thrown by emit and tick, which answer the cancellation flag - this run was stopped even if
+			// nothing ever interrupted its thread - and by emitSnapshot on the interrupt flag.
 			outcome = BroadcastPhase.CANCELLED;
 			LOG.info("Replay of session {} was stopped", sessionKey);
 		} catch (Exception e) {

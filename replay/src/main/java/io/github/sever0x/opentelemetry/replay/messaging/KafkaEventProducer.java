@@ -59,9 +59,11 @@ public class KafkaEventProducer implements EventSink {
 	}
 
 	/**
-	 * A tick is not a record of the session, so it stays out of the delivery count; a lost one is
-	 * counted apart and reported by {@link #flush()}. The next tick follows 250 ms later and carries the
-	 * clock on, so a loss costs a moment of the clock and nothing else.
+	 * A tick is not a record of the session, so it stays out of the delivery count. A tick lost on the
+	 * way to the broker is counted apart and reported by {@link #flush()}; the next one follows 250 ms
+	 * later and carries the clock on. A send that fails at once (the buffer full past
+	 * {@code max.block.ms}, a closed producer) throws out of here as it does for a record, and the run
+	 * ends FAILED.
 	 */
 	@Override
 	public void sendTick(BroadcastTick tick) {
