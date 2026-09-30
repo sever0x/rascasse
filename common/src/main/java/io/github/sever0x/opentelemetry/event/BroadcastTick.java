@@ -1,6 +1,7 @@
 package io.github.sever0x.opentelemetry.event;
 
 import java.time.Instant;
+import java.util.Objects;
 
 /**
  * The clock of one broadcast: where on the session timeline the run stands. The value on
@@ -13,11 +14,17 @@ import java.time.Instant;
  * since then, scaled by the speed of the run. It never passes the next record of the timeline and never
  * moves back.
  *
- * <p>It is not an OpenF1 record and carries none.
+ * <p>It is not an OpenF1 record and carries none. {@code runId} and {@code playhead} are never
+ * {@code null}: the compact constructor rejects them, so a tick read without one fails to deserialize.
  */
 public record BroadcastTick(
 		long sessionKey,
 		Instant runId,
 		Instant playhead
 ) {
+
+	public BroadcastTick {
+		Objects.requireNonNull(runId, "runId");
+		Objects.requireNonNull(playhead, "playhead");
+	}
 }

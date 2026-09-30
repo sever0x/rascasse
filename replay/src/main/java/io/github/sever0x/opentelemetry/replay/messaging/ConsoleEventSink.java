@@ -23,5 +23,6 @@ public class ConsoleEventSink implements EventSink {
 
 	@Override
 	public void sendTick(BroadcastTick tick) {
+		log.info("[{}][run={}] {}", "broadcast.clock", tick.runId(), tick.playhead());
 	}
 }

@@ -2,6 +2,7 @@ package io.github.sever0x.opentelemetry.replay;
 
 import io.github.sever0x.opentelemetry.data.storage.index.SessionIndexReader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
+import io.github.sever0x.opentelemetry.event.BroadcastTick;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.replay.merge.InMemoryTape;
 import io.github.sever0x.opentelemetry.replay.merge.KWayMerger;
@@ -397,7 +398,7 @@ public class Orchestrator {
 			}
 
 			emitSnapshot(beforeTimeline, manifest.sessionStart(), manifest, broadcast);
-			replay(buildSources(timeseries, derivedTime, manifest, broadcast.runId), broadcast);
+			replay(sessionKey, buildSources(timeseries, derivedTime, manifest, broadcast.runId), broadcast);
 
 			if (broadcast.cancelled || Thread.currentThread().isInterrupted()) {
 				LOG.info("Broadcast of session {} was stopped before the end of its timeline; its results stay unsent", sessionKey);
@@ -529,6 +530,17 @@ public class Orchestrator {
 	}
 
 	/**
+	 * Sends the clock of the broadcast. The same check as {@link #emit}, for the same reasons: a tick
+	 * of a stopped run would tell a reader downstream the run is still playing.
+	 */
+	private void tick(Broadcast broadcast, BroadcastTick tick) throws InterruptedException {
+		if (broadcast.cancelled) {
+			throw new InterruptedException("stop requested");
+		}
+		eventSink.sendTick(tick);
+	}
+
+	/**
 	 * K-way merge the time-ordered sources (TIMESERIES + derived stints) into a single stream and emit
 	 * it, holding the original tempo (scaled by {@code replay.speed}).
 	 *
@@ -546,33 +558,46 @@ public class Orchestrator {
 	 * than the tempo leaves the deadline in the past on every record, no sleep happens, and a stop
 	 * request would then be seen only when the timeline runs out - hours later.
 	 */
-	private void replay(List<MergeSource> sources, Broadcast broadcast) {
-		int speed = broadcast.speed;
-		Instant eventStart = null;
-		Instant wallStart = null;
+	private void replay(long sessionKey, List<MergeSource> sources, Broadcast broadcast) {
+		Tempo tempo = null;
 		try (KWayMerger merger = new KWayMerger(sources)) {
 			while (merger.hasNext()) {
 				if (broadcast.cancelled || Thread.currentThread().isInterrupted()) {
 					throw new InterruptedException("stop requested");
 				}
 				var rawEvent = merger.next();
-				if (eventStart == null) {
-					eventStart = rawEvent.eventTime();
-					wallStart = clock.instant();
-				} else {
-					long elapsedWallNs = Duration.between(eventStart, rawEvent.eventTime()).toNanos() / speed;
-					Instant deadline = wallStart.plusNanos(elapsedWallNs);
-					Duration sleep = Duration.between(clock.instant(), deadline);
-					if (sleep.toMillis() > 0) {
-						sleeper.sleep(sleep);
-					}
+				if (tempo == null) {
+					tempo = new Tempo(broadcast.speed, rawEvent.eventTime(), clock.instant());
 				}
+				waitFor(sessionKey, rawEvent.eventTime(), tempo, broadcast);
 				emit(broadcast, rawEvent);
 				broadcast.advancePlayhead(rawEvent.eventTime());
 			}
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			LOG.warn("Replay timeseries interrupted", e);
+		}
+	}
+
+	/**
+	 * Waits until the record of {@code eventTime} is due, and sends a tick of the broadcast clock
+	 * whenever one falls due on the way. The sleep is cut into pieces no longer than the tick interval:
+	 * at 1x two records can be minutes apart, and the clock downstream must not stop for that long.
+	 *
+	 * <p>A tick is also sent when no sleep is left - a run behind its tempo still sends one every
+	 * interval, between two records.
+	 */
+	private void waitFor(long sessionKey, Instant eventTime, Tempo tempo, Broadcast broadcast) throws InterruptedException {
+		Instant deadline = tempo.deadline(eventTime);
+		while (true) {
+			Instant now = clock.instant();
+			if (tempo.tickDue(now)) {
+				tick(broadcast, new BroadcastTick(sessionKey, broadcast.runId, tempo.tick(now, eventTime)));
+			}
+			if (Duration.between(now, deadline).toMillis() <= 0) {
+				return;
+			}
+			sleeper.sleep(tempo.nextSleep(now, deadline));
 		}
 	}
 
