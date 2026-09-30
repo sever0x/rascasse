@@ -228,7 +228,7 @@ final class StreamTestSupport {
 		final AtomicInteger stateReads = new AtomicInteger();
 
 		FakeLauncher() {
-			super(properties());
+			super(properties(), Clock.systemUTC());
 		}
 
 		@Override
