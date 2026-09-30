@@ -56,7 +56,8 @@ class ProcessorSerdesTest {
 		Serde<EnrichedRow> serde = ProcessorSerdes.enrichedRow();
 		EnrichedRow row = new EnrichedRow(9094, 44, Instant.parse("2023-05-28T13:00:00Z"), 1,
 				Instant.parse("2023-05-28T13:00:05Z"), "HAM", "Lewis Hamilton", "Mercedes", "#27F4D2",
-				3, 2, null, null, null, null, null);
+				3, 2, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 
 		byte[] bytes = serde.serializer().serialize("leaderboard.enriched", row);
 

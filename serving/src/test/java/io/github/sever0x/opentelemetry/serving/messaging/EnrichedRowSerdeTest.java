@@ -34,7 +34,8 @@ class EnrichedRowSerdeTest {
 	@Test
 	void readsBytesWrittenByTheEnrichedTopicsSerde() throws IOException {
 		EnrichedRow sent = new EnrichedRow(9094, 44, RUN, 3, EVENT_TIME,
-				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 1, "+3.201", 12, "1:24.594", "MEDIUM", 8);
+				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 1, "+3.201", 12, "1:24.594", "MEDIUM", 8,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 
 		RecordHeaders headers = new RecordHeaders();
 		byte[] wire;

@@ -30,7 +30,8 @@ class RedisLeaderboardStoreNullResultTest {
 		};
 		RedisLeaderboardStore store = new RedisLeaderboardStore(redisTemplate);
 		EnrichedRow row = new EnrichedRow(9094, 44, RUN, 1, RUN,
-				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 0, null, null, null, null, null);
+				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 0, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 
 		assertThatThrownBy(() -> store.apply(row))
 				.isInstanceOf(IllegalStateException.class)

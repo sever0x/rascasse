@@ -63,7 +63,8 @@ public record DriverState(
 		Integer positionDelta = position == null || positionAnchor == null ? null : positionAnchor - position;
 		return new EnrichedRow(key.sessionKey(), key.driverNumber(), runId, version, eventTime,
 				code, fullName, teamName, teamColour, position, positionDelta,
-				gapToLeader, lapNumber, lastLap, tyre, ageOfTyre());
+				gapToLeader, lapNumber, lastLap, tyre, ageOfTyre(),
+				null, null, null, null, null, null, null, null, null, null, null, null);
 	}
 
 	/**
