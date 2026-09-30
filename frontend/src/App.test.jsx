@@ -1,10 +1,35 @@
-import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {render, screen} from '@testing-library/react';
+import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
+import {render, screen, within} from '@testing-library/react';
 import App from './App.jsx';
 import {STATUS_LABEL} from './statusLabels.js';
-import {useLiveLeaderboard} from './useLiveLeaderboard.js';
+import {useLiveSession} from './useLiveSession.js';
+import {FakeEventSource} from './testSupport/FakeEventSource.js';
 
-vi.mock('./useLiveLeaderboard.js', () => ({useLiveLeaderboard: vi.fn()}));
+vi.mock('./useLiveSession.js', () => ({useLiveSession: vi.fn()}));
+
+// jsdom measures no width; the mock grid renders its children in place, as DashboardLayout.test does.
+vi.mock('react-grid-layout', () => ({
+	GridLayout: props => <div data-testid="grid">{props.children}</div>,
+	useContainerWidth: () => ({width: 1200, containerRef: {current: null}, mounted: true, measureWidth: () => {}})
+}));
+
+function live(overrides = {}) {
+	return {
+		status: null,
+		rows: [],
+		stale: false,
+		session: null,
+		feed: [],
+		results: null,
+		playhead: null,
+		speed: null,
+		playheadReceivedAt: null,
+		apply: vi.fn(),
+		...overrides
+	};
+}
+
+const blockOf = heading => screen.getByRole('heading', {name: heading}).closest('.dashboard-block');
 
 describe('STATUS_LABEL', () => {
 	it('everyStatusHasOneLabel', () => {
@@ -23,19 +48,48 @@ describe('STATUS_LABEL', () => {
 describe('App', () => {
 	beforeEach(() => {
 		globalThis.fetch = vi.fn().mockResolvedValue({ok: true, json: async () => []});
+		FakeEventSource.reset();
+		vi.stubGlobal('EventSource', FakeEventSource);
+		localStorage.clear();
+		useLiveSession.mockReset();
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
 	});
 
 	it('notFoundShowsNoSuchSessionNotTheApiText', () => {
-		useLiveLeaderboard.mockReturnValue({
-			status: 'not-found',
-			rows: [],
-			stale: false,
-			apply: vi.fn()
-		});
+		useLiveSession.mockReturnValue(live({status: 'not-found'}));
 
 		render(<App/>);
 
-		expect(screen.getByText('no such session')).toBeTruthy();
+		expect(screen.queryByText('no such session')).not.toBeNull();
 		expect(screen.queryByText(/No complete session/i)).toBeNull();
+	});
+
+	it('usesLiveSessionInsteadOfLiveLeaderboard', () => {
+		useLiveSession.mockReturnValue(live({
+			status: 'live',
+			rows: [{driverNumber: 1, code: 'VER', fullName: 'Max Verstappen', position: 1, lapNumber: 12}]
+		}));
+
+		render(<App/>);
+
+		expect(useLiveSession).toHaveBeenCalledWith(null);
+		const tower = document.querySelector('[data-block="timing-tower"]');
+		expect(tower).not.toBeNull();
+		expect(within(tower).queryByText('VER')).not.toBeNull();
+	});
+
+	it('everyOtherBlockIsAPlaceholderWithItsTitle', () => {
+		useLiveSession.mockReturnValue(live());
+
+		render(<App/>);
+
+		for (const title of ['Session', 'Race control', 'Team radio', 'Results']) {
+			expect(screen.queryByRole('heading', {name: title}), title).not.toBeNull();
+			expect(blockOf(title), title).not.toBeNull();
+		}
+		expect(screen.queryByRole('button', {name: 'Reset layout'})).not.toBeNull();
 	});
 });
