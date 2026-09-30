@@ -20,6 +20,11 @@ spring:
 
 processor:
   store-type: memory
+  # The regulation qualifying runs by: 2023 values. The processor reads no archive to learn them.
+  qualifying:
+    part-durations: 18m,15m,12m
+    knockouts: 5,5
+    cars: 20
 
 logging:
   file:

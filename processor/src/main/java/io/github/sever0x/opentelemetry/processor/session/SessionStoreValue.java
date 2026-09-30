@@ -40,7 +40,13 @@ public record SessionStoreValue(
 	 * best yet - are kept without a new version. Returns {@code this} when nothing changed.
 	 */
 	public SessionStoreValue folded(SessionFacts next, Instant at) {
-		return new SessionStoreValue(runId, version, eventTime, weatherAt, controlAt, next, history);
+		if (next.equals(facts)) {
+			return this;
+		}
+		if (facts != null && contract(facts).equals(contract(next))) {
+			return new SessionStoreValue(runId, version, eventTime, weatherAt, controlAt, next, history);
+		}
+		return new SessionStoreValue(runId, version + 1, at, weatherAt, controlAt, next, history);
 	}
 
 	public SessionStoreValue withWeatherAt(Instant at) {
@@ -51,8 +57,19 @@ public record SessionStoreValue(
 		return new SessionStoreValue(runId, version, eventTime, weatherAt, at, facts, history);
 	}
 
-	/** The state last sent for this session, the same on every call until the next version. */
+	/**
+	 * The state of this session at its version: the same on every call until the next version, so a
+	 * state sent again is the state sent before. Only a session value that a record changed carries one.
+	 */
 	public SessionState toState(long sessionKey) {
-		throw new UnsupportedOperationException();
+		if (facts == null || eventTime == null) {
+			throw new IllegalStateException("No state for session " + sessionKey + " at version " + version);
+		}
+		return facts.toState(sessionKey, runId, version, eventTime);
+	}
+
+	/** The fields of the state a viewer receives, with a blank header. */
+	private SessionState contract(SessionFacts value) {
+		return value.toState(0, runId, 0, Instant.EPOCH);
 	}
 }

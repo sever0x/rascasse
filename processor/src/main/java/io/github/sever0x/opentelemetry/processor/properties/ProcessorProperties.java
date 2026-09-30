@@ -80,7 +80,7 @@ public class ProcessorProperties {
 		}
 
 		public QualifyingRules toRules() {
-			return QualifyingRules.REGULATION_2023;
+			return new QualifyingRules(partDurations, knockouts, cars);
 		}
 	}
 }
