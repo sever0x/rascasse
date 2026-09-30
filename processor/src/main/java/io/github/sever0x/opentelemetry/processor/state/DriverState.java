@@ -68,8 +68,14 @@ public record DriverState(
 
 	/**
 	 * The age of the tyre fitted for this stint: the age it was fitted at plus the laps driven since
-	 * the stint started. {@code stints} gives an age at a lap number, not a running one, which is why
+	 * the first lap on it. {@code stints} gives an age at a lap number, not a running one, which is why
 	 * a lap record recomputes this.
+	 *
+	 * <p>The first lap on the tyre is {@code lap_start} for the first stint. For a later stint
+	 * {@code lap_start} is the lap the driver pitted at the end of, so the first lap on the new tyre is
+	 * the one after it, and the age on that out-lap is the age the tyre was fitted at. That holds in a
+	 * race. In practice and qualifying OpenF1 flags {@code lap_start} itself as the out-lap, so there
+	 * the age runs one lap behind.
 	 *
 	 * <p>{@code null} until a stint arrives; the age it was fitted at until a lap does. The lap the
 	 * driver will pit on, which the stint record also carries, is never read.
@@ -82,7 +88,8 @@ public record DriverState(
 		if (lapNumber == null || stintLapStart == null) {
 			return tyreAgeAtStart;
 		}
-		return tyreAgeAtStart + Math.max(0, lapNumber - stintLapStart);
+		int firstLapOnTyre = stintNumber != null && stintNumber > 1 ? stintLapStart + 1 : stintLapStart;
+		return tyreAgeAtStart + Math.max(0, lapNumber - firstLapOnTyre);
 	}
 
 	/** Mutable copy of one state, so an apply method names the fields it changes and nothing else. */
