@@ -25,7 +25,7 @@ public class SessionCatalog {
 	/** Fully-ingested sessions only - a half-ingested one has no manifest to replay from. */
 	public List<SessionSummary> listSessions() {
 		return sessionIndexReader.listCompleteSessions(servingProperties.getBucket()).stream()
-				.map(SessionCatalog::toSummary)
+				.map(this::toSummary)
 				.toList();
 	}
 
@@ -43,8 +43,9 @@ public class SessionCatalog {
 				.isPresent();
 	}
 
-	private static SessionSummary toSummary(SessionIndex.Entry entry) {
+	private SessionSummary toSummary(SessionIndex.Entry entry) {
 		return new SessionSummary(entry.sessionKey(), entry.year(), entry.country(), entry.circuit(),
-				entry.sessionName(), entry.sessionType(), entry.dateStart());
+				entry.sessionName(), entry.sessionType(), entry.dateStart(), entry.dateEnd(),
+				servingProperties.getSessions().getScheduledLaps().get(entry.sessionKey()));
 	}
 }

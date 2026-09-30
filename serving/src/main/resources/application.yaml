@@ -53,6 +53,13 @@ serving:
     ping-interval: 15s
     emitter-timeout: 30m
     scheduler-enabled: true
+    # How many of the latest feed events a snapshot carries.
+    feed-snapshot-size: 100
+  sessions:
+    # Planned race distance by session key. The data cannot give it: the highest lap number of the
+    # Monaco 2023 race is 79, a lapped car counted after the leader finished lap 78.
+    scheduled-laps:
+      "[9094]": 78
 
 blob-store:
   local:

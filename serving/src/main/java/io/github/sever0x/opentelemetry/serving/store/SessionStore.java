@@ -4,6 +4,7 @@ import io.github.sever0x.opentelemetry.event.FeedEvent;
 import io.github.sever0x.opentelemetry.event.SessionResults;
 import io.github.sever0x.opentelemetry.event.SessionState;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -37,4 +38,10 @@ public interface SessionStore {
 	Optional<SessionState> state(long sessionKey);
 
 	Optional<SessionResults> results(long sessionKey);
+
+	/**
+	 * The session's run marker: the run the read-model holds, or one millisecond past it after a
+	 * reset. Empty for a session never written.
+	 */
+	Optional<Instant> run(long sessionKey);
 }

@@ -11,6 +11,10 @@
 --
 -- All run comparisons are numeric (tonumber): a marker of "999" must lose to a run of "1000",
 -- which a string compare would get backwards.
+-- A caller with fewer keys would wipe only the data keys it named and leave the rest of the old run
+-- beside the new one, so the call fails before anything is read or written.
+assert(#KEYS == 6, 'session scripts take six keys, got ' .. #KEYS)
+
 local markerKey = KEYS[3]
 local dataKeys = { KEYS[1], KEYS[2], KEYS[4], KEYS[5], KEYS[6] }
 
