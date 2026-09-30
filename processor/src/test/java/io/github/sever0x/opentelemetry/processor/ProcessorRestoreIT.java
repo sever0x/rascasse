@@ -77,6 +77,10 @@ class ProcessorRestoreIT {
 	void restoredStateMatchesTheUninterruptedRun() throws Exception {
 		List<RawEvent> events = FixtureRace.events(PRACTICE, RUN, SESSION_START, false);
 		Map<Integer, EnrichedRow> expected = playedInOneGo(events);
+		// Driver 1 ends practice on lap 26 in stint 3: lap_start 19, fitted 7 laps old. The age counts
+		// from lap 20, the first lap after lap_start, so the comparison below is made on that rule.
+		assertThat(expected.get(1)).extracting(EnrichedRow::lapNumber, EnrichedRow::tyre, EnrichedRow::tyreAge)
+				.containsExactly(26, "MEDIUM", 13);
 
 		createTopics();
 		String applicationId = "restore-" + UUID.randomUUID();

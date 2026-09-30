@@ -28,13 +28,15 @@ import java.util.zip.GZIPInputStream;
  * <p>The fixtures under {@code fixtures/<sessionKey>/} are copies of the archive's own gzipped JSONL,
  * because the archive itself is not in git. Ordering follows replay: the roster first, as the static
  * snapshot fired before the timeline, then every timeseries record by its own event time. A stint
- * takes the start of the lap it opens, as {@code StintTimeResolver} resolves it; a lap with no start
- * takes the session start, as the reader does.
+ * takes the time {@code StintTimeResolver} gives it: the first stint the start of {@code lap_start},
+ * a later one the start of the lap after it, else the end of {@code lap_start}, else its start, and
+ * the session start when no lap joins. A lap with no start takes the session start, as the reader
+ * does.
  *
  * <p>One thing here is not the broadcast: records sharing an instant keep the order of the files,
  * while the merge in replay orders them by a heap and so may hand them over the other way round.
- * Nothing in the row depends on that order - the two stints a driver can open on lap 1 converge on
- * the higher stint number either way, which {@code TyreAgeTest} pins.
+ * Nothing in the row depends on that order - a later stint and its out-lap share an instant and
+ * leave the same row either way, which {@code TyreAgeTest} pins.
  */
 final class FixtureRace {
 
@@ -66,10 +68,9 @@ final class FixtureRace {
 		for (JsonNode lap : laps) {
 			timeseries.add(RawEvent.of(sessionKey, runId, StreamType.LAPS, timeOf(lap, "date_start", sessionStart), lap));
 		}
-		Map<String, Instant> lapStarts = lapStarts(laps, sessionStart);
+		Map<String, JsonNode> lapsByKey = lapsWithStart(laps);
 		for (JsonNode stint : stints) {
-			Instant at = lapStarts.getOrDefault(stint.get("driver_number").asInt() + ":" + stint.get("lap_start").asInt(), sessionStart);
-			timeseries.add(RawEvent.of(sessionKey, runId, StreamType.STINTS, at, stint));
+			timeseries.add(RawEvent.of(sessionKey, runId, StreamType.STINTS, stintTime(lapsByKey, stint, sessionStart), stint));
 		}
 
 		// A stable sort, so records sharing an instant keep the order of the files. See the note on
@@ -109,13 +110,33 @@ final class FixtureRace {
 				.findFirst();
 	}
 
-	private static Map<String, Instant> lapStarts(List<JsonNode> laps, Instant sessionStart) {
-		Map<String, Instant> starts = new HashMap<>();
+	/** {@code "<driver>:<lap>"} to the lap record, for laps that carry a start; the first one wins. */
+	private static Map<String, JsonNode> lapsWithStart(List<JsonNode> laps) {
+		Map<String, JsonNode> byKey = new HashMap<>();
 		for (JsonNode lap : laps) {
-			String key = lap.get("driver_number").asInt() + ":" + lap.get("lap_number").asInt();
-			starts.putIfAbsent(key, timeOf(lap, "date_start", sessionStart));
+			JsonNode start = lap.get("date_start");
+			if (start != null && !start.isNull()) {
+				byKey.putIfAbsent(lap.get("driver_number").asInt() + ":" + lap.get("lap_number").asInt(), lap);
+			}
 		}
-		return starts;
+		return byKey;
+	}
+
+	private static Instant stintTime(Map<String, JsonNode> lapsByKey, JsonNode stint, Instant sessionStart) {
+		int driver = stint.get("driver_number").asInt();
+		int lapStart = stint.get("lap_start").asInt();
+		JsonNode inLap = lapsByKey.get(driver + ":" + lapStart);
+		if (stint.get("stint_number").asInt() > 1) {
+			JsonNode outLap = lapsByKey.get(driver + ":" + (lapStart + 1));
+			if (outLap != null) {
+				return timeOf(outLap, "date_start", sessionStart);
+			}
+			JsonNode duration = inLap == null ? null : inLap.get("lap_duration");
+			if (duration != null && duration.isNumber()) {
+				return timeOf(inLap, "date_start", sessionStart).plusMillis(Math.round(duration.doubleValue() * 1000));
+			}
+		}
+		return inLap != null ? timeOf(inLap, "date_start", sessionStart) : sessionStart;
 	}
 
 	private static Instant timeOf(JsonNode record, String field, Instant fallback) {

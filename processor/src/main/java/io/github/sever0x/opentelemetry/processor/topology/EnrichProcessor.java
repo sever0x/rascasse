@@ -216,9 +216,10 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 	}
 
 	/**
-	 * A stint says which tyre is on the car and how old it was when fitted. The lap the driver will
-	 * pit on is in the same record and is never read: it is the end of a story the viewer is still
-	 * watching.
+	 * A stint says which tyre is on the car and how old it was when fitted. The stint number is kept
+	 * as well, because the first lap on the tyre depends on it - see {@link DriverState#ageOfTyre()}.
+	 * The lap the driver will pit on is in the same record and is never read: it is the end of a story
+	 * the viewer is still watching.
 	 */
 	private DriverState applyStints(DriverState state, RawEvent event) {
 		Integer stintNumber = Payloads.intField(event.payload(), "stint_number");

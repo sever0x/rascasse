@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -126,6 +127,45 @@ class ProcessorGoldenRaceTest extends AbstractTopologyTest {
 					assertThat(row.tyre()).isNotNull();
 					assertThat(row.tyreAge()).isNotNull().isGreaterThanOrEqualTo(0);
 				});
+	}
+
+	@Test
+	void driverOneChangesToIntermediatesAtTheStartOfTheOutLap() {
+		List<EnrichedRow> rows = rowsOf(1);
+
+		EnrichedRow firstIntermediate = rows.stream().filter(row -> "INTERMEDIATE".equals(row.tyre())).findFirst().orElseThrow();
+		assertThat(firstIntermediate.eventTime()).isEqualTo(Instant.parse("2023-05-28T14:15:42.427Z"));
+		assertThat(firstIntermediate.lapNumber()).isEqualTo(56);
+
+		assertThat(lastOnLap(rows, 55)).extracting(EnrichedRow::tyre, EnrichedRow::tyreAge).containsExactly("MEDIUM", 54);
+		assertThat(lastOnLap(rows, 56)).extracting(EnrichedRow::tyre, EnrichedRow::tyreAge).containsExactly("INTERMEDIATE", 0);
+		assertThat(lastOnLap(rows, 57)).extracting(EnrichedRow::tyre, EnrichedRow::tyreAge).containsExactly("INTERMEDIATE", 1);
+	}
+
+	@Test
+	void driverElevenChangesTyreOnEveryOutLapAndIsOneLapOldOnLapThirtyFive() {
+		List<EnrichedRow> rows = rowsOf(11);
+
+		List<String> changes = new ArrayList<>();
+		String tyre = null;
+		for (EnrichedRow row : rows) {
+			if (tyre != null && !tyre.equals(row.tyre())) {
+				changes.add(row.lapNumber() + ":" + row.tyre());
+			}
+			tyre = row.tyre();
+		}
+		assertThat(changes).containsExactly("2:HARD", "35:MEDIUM", "54:INTERMEDIATE", "58:WET", "71:INTERMEDIATE");
+
+		assertThat(lastOnLap(rows, 2)).extracting(EnrichedRow::tyre, EnrichedRow::tyreAge).containsExactly("HARD", 0);
+		assertThat(lastOnLap(rows, 35)).extracting(EnrichedRow::tyre, EnrichedRow::tyreAge).containsExactly("MEDIUM", 1);
+	}
+
+	private List<EnrichedRow> rowsOf(int driverNumber) {
+		return output.stream().filter(row -> row.driverNumber() == driverNumber).toList();
+	}
+
+	private static EnrichedRow lastOnLap(List<EnrichedRow> rows, int lapNumber) {
+		return rows.stream().filter(row -> row.lapNumber() != null && row.lapNumber() == lapNumber).reduce((first, second) -> second).orElseThrow();
 	}
 
 	private Map<Integer, EnrichedRow> finalRows() {
