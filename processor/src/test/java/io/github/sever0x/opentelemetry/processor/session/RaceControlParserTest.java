@@ -196,6 +196,15 @@ class RaceControlParserTest {
 	}
 
 	@Test
+	void aMissingRecordGivesOtherWithAnEmptyMessage() {
+		// A record whose payload is JSON null reaches the parser as null; the node must not throw.
+		assertThatCode(() -> RaceControlParser.parse(null)).doesNotThrowAnyException();
+		assertThat(RaceControlParser.parse(null))
+				.extracting(ParsedControl::kind, ParsedControl::message, ParsedControl::driverNumbers)
+				.containsExactly(FeedKind.OTHER, "", List.of());
+	}
+
+	@Test
 	void allThreeHundredEightyRecordsOfAllFiveSessionsParseWithoutException() {
 		List<JsonNode> records = new ArrayList<>();
 		for (long sessionKey : SESSIONS) {

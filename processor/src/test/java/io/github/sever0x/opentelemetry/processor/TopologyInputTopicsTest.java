@@ -2,6 +2,7 @@ package io.github.sever0x.opentelemetry.processor;
 
 import io.github.sever0x.opentelemetry.processor.properties.ProcessorProperties;
 import io.github.sever0x.opentelemetry.processor.topology.LeaderboardTopology;
+import io.github.sever0x.opentelemetry.processor.topology.RawSources;
 import org.apache.kafka.streams.StreamsBuilder;
 import org.apache.kafka.streams.Topology;
 import org.apache.kafka.streams.TopologyDescription;
@@ -16,7 +17,7 @@ class TopologyInputTopicsTest {
 
 	private Set<String> sourceTopics() {
 		StreamsBuilder builder = new StreamsBuilder();
-		LeaderboardTopology.define(builder, new ProcessorProperties());
+		LeaderboardTopology.define(builder, new RawSources(builder), new ProcessorProperties());
 		Topology topology = builder.build();
 
 		return topology.describe().subtopologies().stream()

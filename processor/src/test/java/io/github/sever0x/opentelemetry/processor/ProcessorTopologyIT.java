@@ -1,8 +1,12 @@
 package io.github.sever0x.opentelemetry.processor;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
+import io.github.sever0x.opentelemetry.event.BestLap;
 import io.github.sever0x.opentelemetry.event.EnrichedRow;
+import io.github.sever0x.opentelemetry.event.FeedEvent;
+import io.github.sever0x.opentelemetry.event.FeedKind;
 import io.github.sever0x.opentelemetry.event.RawEvent;
+import io.github.sever0x.opentelemetry.event.SessionState;
 import io.github.sever0x.opentelemetry.event.Topics;
 import io.github.sever0x.opentelemetry.processor.serde.ProcessorSerdes;
 import org.apache.kafka.clients.admin.Admin;
@@ -17,6 +21,7 @@ import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.config.ConfigResource;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
+import org.apache.kafka.common.serialization.Deserializer;
 import org.apache.kafka.common.serialization.Serializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.awaitility.Awaitility;
@@ -34,6 +39,7 @@ import org.testcontainers.kafka.KafkaContainer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,8 +50,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Runs the real topology against a Testcontainers Kafka, on the twenty real partitions {@code position}
- * and {@code roster} must agree on - the one thing {@code TopologyTestDriver}'s single partition cannot
- * exercise.
+ * and {@code roster} must agree on, and that {@code session-laps} must bring onto one - the one thing
+ * {@code TopologyTestDriver}'s single partition cannot exercise.
  *
  * <p>The context is closed with the class. The test context cache would otherwise keep the topology
  * running for the rest of the JVM, retrying a broker that stopped with this class and filling the log
@@ -68,7 +74,15 @@ class ProcessorTopologyIT {
 					new NewTopic(StreamType.INTERVALS.topic(), 20, (short) 1),
 					new NewTopic(StreamType.LAPS.topic(), 20, (short) 1),
 					new NewTopic(StreamType.STINTS.topic(), 20, (short) 1),
-					new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1)
+					new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1),
+					new NewTopic(StreamType.RACE_CONTROL.topic(), 1, (short) 1),
+					new NewTopic(StreamType.WEATHER.topic(), 1, (short) 1),
+					new NewTopic(StreamType.OVERTAKES.topic(), 1, (short) 1),
+					new NewTopic(StreamType.TEAM_RADIO.topic(), 20, (short) 1),
+					new NewTopic(StreamType.SESSION_RESULT.topic(), 1, (short) 1),
+					new NewTopic(StreamType.STARTING_GRID.topic(), 1, (short) 1),
+					new NewTopic(StreamType.CHAMPIONSHIP_DRIVERS.topic(), 1, (short) 1),
+					new NewTopic(StreamType.CHAMPIONSHIP_TEAMS.topic(), 1, (short) 1)
 			)).all().get(30, TimeUnit.SECONDS);
 		}
 	}
@@ -157,6 +171,112 @@ class ProcessorTopologyIT {
 			Config config = admin.describeConfigs(List.of(resource)).all().get(30, TimeUnit.SECONDS).get(resource);
 			assertThat(config.get("cleanup.policy").value()).isEqualTo("delete");
 		}
+	}
+
+	@Test
+	void sessionLapsRepartitionCollectsAllTwentyPartitionsOntoOne() throws Exception {
+		long sessionKey = 9190;
+		Instant runId = Instant.parse("2023-05-28T13:00:00Z");
+		Instant lapOne = Instant.parse("2023-05-28T13:03:03Z");
+		Serializer<RawEvent> serializer = ProcessorSerdes.rawEvent().serializer();
+
+		// Twenty drivers, keyed by driver number, so their laps land on the twenty partitions of
+		// laps.raw. Lap 2 opens lap 1; driver 7 is the fastest, at 1:15.007.
+		for (int driverNumber = 1; driverNumber <= 20; driverNumber++) {
+			double duration = driverNumber == 7 ? 75.007 : 76.0 + driverNumber / 10.0;
+			for (int lap = 1; lap <= 2; lap++) {
+				RawEvent event = RawEvents.laps(sessionKey, runId, driverNumber, lapOne.plusSeconds(80L * (lap - 1)), lap, duration);
+				producer.send(new ProducerRecord<>(StreamType.LAPS.topic(), String.valueOf(driverNumber),
+						serializer.serialize(StreamType.LAPS.topic(), event)));
+			}
+		}
+		producer.flush();
+
+		try (Consumer<String, SessionState> consumer = consumer(ProcessorSerdes.sessionState().deserializer())) {
+			consumer.subscribe(List.of(Topics.SESSION_STATE));
+			SessionState[] latest = {null};
+			Awaitility.await().atMost(Duration.ofSeconds(60)).untilAsserted(() -> {
+				consumer.poll(Duration.ofMillis(200)).forEach(record -> {
+					if (record.key().equals(String.valueOf(sessionKey))) {
+						latest[0] = record.value();
+					}
+				});
+				assertThat(latest[0]).isNotNull();
+				assertThat(latest[0].drivers()).hasSize(20);
+			});
+			assertThat(latest[0].sessionBest()).isEqualTo(new BestLap(7, 1, "1:15.007"));
+		}
+
+		try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
+			String repartition = "f1-processor-session-laps-repartition";
+			TopicDescription description = admin.describeTopics(List.of(repartition))
+					.allTopicNames().get(30, TimeUnit.SECONDS).get(repartition);
+			assertThat(description.partitions()).hasSize(1);
+		}
+	}
+
+	@Test
+	void pitStopFeedEventArrivesAfterTheDriverStintChanges() {
+		long sessionKey = 9191;
+		Instant runId = Instant.parse("2023-05-28T13:00:00Z");
+		Serializer<RawEvent> serializer = ProcessorSerdes.rawEvent().serializer();
+		RawEvent first = RawEvents.stints(sessionKey, runId, 1, Instant.parse("2023-05-28T13:03:03Z"), 1, 1, 55, "MEDIUM", 0);
+		RawEvent second = RawEvents.stints(sessionKey, runId, 1, Instant.parse("2023-05-28T14:15:42.427Z"), 2, 55, 78, "INTERMEDIATE", 0);
+		for (RawEvent stint : List.of(first, second)) {
+			producer.send(new ProducerRecord<>(StreamType.STINTS.topic(), "1", serializer.serialize(StreamType.STINTS.topic(), stint)));
+		}
+		producer.flush();
+
+		List<FeedEvent> pitStops = new ArrayList<>();
+		try (Consumer<String, FeedEvent> consumer = consumer(ProcessorSerdes.feedEvent().deserializer())) {
+			consumer.subscribe(List.of(Topics.SESSION_FEED));
+			Awaitility.await().atMost(Duration.ofSeconds(60)).untilAsserted(() -> {
+				consumer.poll(Duration.ofMillis(200)).forEach(record -> {
+					if (record.key().equals(String.valueOf(sessionKey))) {
+						pitStops.add(record.value());
+					}
+				});
+				assertThat(pitStops).hasSize(1);
+			});
+		}
+		FeedEvent pitStop = pitStops.getFirst();
+		assertThat(pitStop.kind()).isEqualTo(FeedKind.PIT_STOP);
+		assertThat(pitStop.driverNumbers()).containsExactly(1);
+		assertThat(pitStop.lapNumber()).isEqualTo(55);
+		assertThat(pitStop.compound()).isEqualTo("INTERMEDIATE");
+		assertThat(pitStop.eventTime()).isEqualTo(second.eventTime());
+
+		// The row of the same driver shows the stop as well, from the same stints record.
+		try (Consumer<String, EnrichedRow> consumer = enrichedConsumer()) {
+			consumer.subscribe(List.of(Topics.LEADERBOARD_ENRICHED));
+			Awaitility.await().atMost(Duration.ofSeconds(60)).untilAsserted(() ->
+					assertThat(consumer.poll(Duration.ofMillis(200)).records(Topics.LEADERBOARD_ENRICHED))
+							.anyMatch(record -> record.key().equals(sessionKey + ":1") && Integer.valueOf(1).equals(record.value().pitStops())
+									&& "INTERMEDIATE".equals(record.value().tyre())));
+		}
+	}
+
+	@Test
+	void sessionTopicsHaveOnePartitionAndDeletePolicy() throws Exception {
+		try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
+			for (String topic : List.of(Topics.SESSION_STATE, Topics.SESSION_FEED, Topics.SESSION_RESULTS)) {
+				TopicDescription description = admin.describeTopics(List.of(topic))
+						.allTopicNames().get(30, TimeUnit.SECONDS).get(topic);
+				assertThat(description.partitions()).as(topic).hasSize(1);
+
+				ConfigResource resource = new ConfigResource(ConfigResource.Type.TOPIC, topic);
+				Config config = admin.describeConfigs(List.of(resource)).all().get(30, TimeUnit.SECONDS).get(resource);
+				assertThat(config.get("cleanup.policy").value()).as(topic).isEqualTo("delete");
+			}
+		}
+	}
+
+	private <T> Consumer<String, T> consumer(Deserializer<T> deserializer) {
+		Map<String, Object> props = new HashMap<>();
+		props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers());
+		props.put(ConsumerConfig.GROUP_ID_CONFIG, "it-session-" + UUID.randomUUID());
+		props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+		return new KafkaConsumer<>(props, new StringDeserializer(), deserializer);
 	}
 
 	private Consumer<String, EnrichedRow> enrichedConsumer() {
