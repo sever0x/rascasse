@@ -495,12 +495,19 @@ public class Orchestrator {
 	 * <p>The records are walked with an iterator and not with {@code forEach}, because {@link #emit}
 	 * ends the snapshot by throwing and a lambda cannot. This loop has no timeline to pace it, so a
 	 * stop that is not seen here sends the whole remainder of the snapshot.
+	 *
+	 * <p>Each record also checks the interrupt flag, which {@link #emit} does not read. It is the only
+	 * trace of {@code shutdownNow}, and one that lands after the gate let the results through would
+	 * otherwise send all of them from a run that ends CANCELLED.
 	 */
 	private void emitSnapshot(List<ResolvedStream> streams, Instant stamp, ResolvedManifest manifest, Broadcast broadcast) throws IOException, InterruptedException {
 		for (ResolvedStream stream : streams) {
 			for (String file : stream.files()) {
 				try (Stream<JsonNode> lines = jsonReader.readLines(file)) {
 					for (Iterator<JsonNode> nodes = lines.iterator(); nodes.hasNext(); ) {
+						if (Thread.currentThread().isInterrupted()) {
+							throw new InterruptedException("interrupted");
+						}
 						emit(broadcast, RawEvent.of(manifest.sessionKey(), broadcast.runId, stream.type(), stamp, nodes.next()));
 					}
 				}
