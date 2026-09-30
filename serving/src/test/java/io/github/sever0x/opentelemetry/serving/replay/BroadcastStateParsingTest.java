@@ -47,6 +47,32 @@ class BroadcastStateParsingTest {
 		assertThat(mapper.readValue(body, BroadcastState.class).phase()).isEqualTo(BroadcastPhase.RELEASED);
 	}
 
+	@Test
+	void playheadAndSpeedAreParsedFromReplaysResponse() {
+		String body = """
+				{"phase":"running","runId":"2026-09-06T09:00:00Z","finishedAt":null,
+				 "playhead":"2023-05-28T13:03:04.123Z","speed":25,"telemetry":true,"running":true}""";
+
+		BroadcastState state = mapper.readValue(body, BroadcastState.class);
+
+		assertThat(state.playhead()).isEqualTo(Instant.parse("2023-05-28T13:03:04.123Z"));
+		assertThat(state.speed()).isEqualTo(25);
+		assertThat(state.telemetry()).isTrue();
+	}
+
+	/** Before its first timeline record a run has no playhead; replay sends an explicit null. */
+	@Test
+	void aRunWithNoRecordSentYetHasNoPlayhead() {
+		String body = """
+				{"phase":"running","runId":"2026-09-06T09:00:00Z","finishedAt":null,
+				 "playhead":null,"speed":1,"telemetry":false,"running":true}""";
+
+		BroadcastState state = mapper.readValue(body, BroadcastState.class);
+
+		assertThat(state.playhead()).isNull();
+		assertThat(state.speed()).isEqualTo(1);
+	}
+
 	/** A phase this build does not know must not read as idle, which would start a broadcast. */
 	@Test
 	void refusesAPhaseItDoesNotKnow() {

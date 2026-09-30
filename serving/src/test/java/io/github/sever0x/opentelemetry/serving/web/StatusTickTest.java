@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Duration;
+import java.time.Instant;
 
 import static io.github.sever0x.opentelemetry.serving.web.StreamTestSupport.SESSION;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,6 +72,39 @@ class StatusTickTest extends AbstractStreamTest {
 		}
 
 		assertThat(launcher.startAttempts).hasValue(0);
+	}
+
+	@Test
+	void statusFrameIsSentWhenOnlyPlayheadMoved() {
+		launcher.reports(BroadcastPhase.RUNNING, Instant.parse("2023-05-28T13:03:04Z"));
+		SseEmitter emitter = stream.subscribe(SESSION);
+		stream.tick();
+		transport.clear();
+
+		clock.advance(Duration.ofSeconds(1));
+		launcher.reports(BroadcastPhase.RUNNING, Instant.parse("2023-05-28T13:03:29Z"));
+		stream.tick();
+
+		assertThat(transport.statuses(emitter)).singleElement().satisfies(status -> {
+			assertThat(status.status()).isEqualTo(BroadcastStatus.LIVE);
+			assertThat(status.playhead()).isEqualTo(Instant.parse("2023-05-28T13:03:29Z"));
+			assertThat(status.speed()).isEqualTo(25);
+		});
+	}
+
+	@Test
+	void noStatusFrameWhenNeitherChanged() {
+		launcher.reports(BroadcastPhase.RUNNING, Instant.parse("2023-05-28T13:03:04Z"));
+		SseEmitter emitter = stream.subscribe(SESSION);
+		stream.tick();
+		transport.clear();
+
+		for (int i = 0; i < 3; i++) {
+			clock.advance(Duration.ofSeconds(1));
+			stream.tick();
+		}
+
+		assertThat(transport.statuses(emitter)).isEmpty();
 	}
 
 	@Test

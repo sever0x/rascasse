@@ -4,7 +4,9 @@ import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastPhase;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastState;
 import io.github.sever0x.opentelemetry.serving.replay.ReplayLauncher;
+import io.github.sever0x.opentelemetry.event.TrackFlag;
 import io.github.sever0x.opentelemetry.serving.store.LeaderboardStore;
+import io.github.sever0x.opentelemetry.serving.store.SessionStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +49,9 @@ class LeaderboardControllerTest {
 	LeaderboardStore store;
 
 	@MockitoBean
+	SessionStore sessionStore;
+
+	@MockitoBean
 	SessionCatalog sessionCatalog;
 
 	@MockitoBean
@@ -76,10 +81,42 @@ class LeaderboardControllerTest {
 		verify(replayLauncher).trigger(SESSION);
 	}
 
+	@Test
+	void leaderboardCarriesSessionFeedAndResultsBesideTheRows() throws Exception {
+		when(replayLauncher.state(SESSION))
+				.thenReturn(Optional.of(new BroadcastState(BroadcastPhase.FINISHED, RUN, RUN.plusSeconds(60), null, 25, false)));
+		when(sessionStore.state(SESSION)).thenReturn(Optional.of(StreamTestSupport.state(SESSION, RUN, 4, TrackFlag.CHEQUERED)));
+		when(sessionStore.results(SESSION)).thenReturn(Optional.of(StreamTestSupport.results(SESSION, RUN, 1)));
+		when(sessionStore.feedSnapshot(SESSION, 100)).thenReturn(List.of(
+				StreamTestSupport.feedEvent(SESSION, RUN, "a", RUN.plusSeconds(1)),
+				StreamTestSupport.feedEvent(SESSION, RUN, "b", RUN.plusSeconds(2))));
+
+		mockMvc.perform(get("/api/sessions/{key}/leaderboard", SESSION))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("finished"))
+				.andExpect(jsonPath("$.rows[0].code").value("VER"))
+				.andExpect(jsonPath("$.session.trackFlag").value("CHEQUERED"))
+				.andExpect(jsonPath("$.feed[1].id").value("b"))
+				.andExpect(jsonPath("$.results.classification[0].points").value(25.0));
+	}
+
+	/** Until the processor sends them, the body says so with nulls and an empty feed, not missing fields. */
+	@Test
+	void aSessionWithNoStateYetAnswersNulls() throws Exception {
+		when(replayLauncher.state(SESSION)).thenReturn(Optional.of(new BroadcastState(BroadcastPhase.RUNNING, RUN, null, null, 25, false)));
+
+		mockMvc.perform(get("/api/sessions/{key}/leaderboard", SESSION))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.session").isEmpty())
+				.andExpect(jsonPath("$.feed").isArray())
+				.andExpect(jsonPath("$.feed").isEmpty())
+				.andExpect(jsonPath("$.results").isEmpty());
+	}
+
 	/** The bug the phase replaced an empty read-model to fix: every poll started the run again. */
 	@Test
 	void doesNotStartASecondBroadcastOfASessionOnAir() throws Exception {
-		when(replayLauncher.state(SESSION)).thenReturn(Optional.of(new BroadcastState(BroadcastPhase.RUNNING, RUN, null)));
+		when(replayLauncher.state(SESSION)).thenReturn(Optional.of(new BroadcastState(BroadcastPhase.RUNNING, RUN, null, null, 25, false)));
 
 		mockMvc.perform(get("/api/sessions/{key}/leaderboard", SESSION))
 				.andExpect(status().isOk())
@@ -91,7 +128,7 @@ class LeaderboardControllerTest {
 	@Test
 	void reportsAFinishedBroadcastRatherThanReplayingIt() throws Exception {
 		when(replayLauncher.state(SESSION))
-				.thenReturn(Optional.of(new BroadcastState(BroadcastPhase.FINISHED, RUN, RUN.plusSeconds(60))));
+				.thenReturn(Optional.of(new BroadcastState(BroadcastPhase.FINISHED, RUN, RUN.plusSeconds(60), null, 25, false)));
 
 		mockMvc.perform(get("/api/sessions/{key}/leaderboard", SESSION))
 				.andExpect(status().isOk())
@@ -108,7 +145,7 @@ class LeaderboardControllerTest {
 	@Test
 	void doesNotStartABroadcastOfASessionWhoseLockWasReleasedByHand() throws Exception {
 		when(replayLauncher.state(SESSION))
-				.thenReturn(Optional.of(new BroadcastState(BroadcastPhase.RELEASED, RUN, RUN.plusSeconds(60))));
+				.thenReturn(Optional.of(new BroadcastState(BroadcastPhase.RELEASED, RUN, RUN.plusSeconds(60), null, 25, false)));
 
 		mockMvc.perform(get("/api/sessions/{key}/leaderboard", SESSION))
 				.andExpect(status().isOk())
@@ -153,7 +190,10 @@ class LeaderboardControllerTest {
 		mockMvc.perform(post("/api/sessions/{key}/restart", SESSION))
 				.andExpect(status().isAccepted())
 				.andExpect(jsonPath("$.status").value("starting"))
-				.andExpect(jsonPath("$.rows").isEmpty());
+				.andExpect(jsonPath("$.rows").isEmpty())
+				.andExpect(jsonPath("$.session").isEmpty())
+				.andExpect(jsonPath("$.feed").isEmpty())
+				.andExpect(jsonPath("$.results").isEmpty());
 
 		var order = org.mockito.Mockito.inOrder(replayLauncher, store);
 		order.verify(replayLauncher).stop(SESSION);
@@ -217,6 +257,6 @@ class LeaderboardControllerTest {
 	}
 
 	private static BroadcastState idle() {
-		return new BroadcastState(BroadcastPhase.IDLE, null, null);
+		return new BroadcastState(BroadcastPhase.IDLE, null, null, null, 0, false);
 	}
 }
