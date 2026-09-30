@@ -5,12 +5,14 @@ import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.processor.serde.ProcessorSerdes;
 import io.github.sever0x.opentelemetry.processor.state.DriverState;
+import io.github.sever0x.opentelemetry.processor.topology.LapReveal;
 import org.apache.kafka.common.serialization.Serde;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Instant;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -41,8 +43,12 @@ class ProcessorSerdesTest {
 				.changedAt(eventTime)
 				.code("HAM").fullName("Lewis Hamilton").teamName("Mercedes").teamColour("27F4D2")
 				.position(3).positionAnchor(5).positionAt(eventTime)
-				.gapToLeader("+1.5").intervalsAt(eventTime)
-				.lapNumber(12).heldLap(12, 84.594).lastLap("1:24.594")
+				.gapToLeader("+1.5").interval("+0.8").intervalsAt(eventTime)
+				.lapNumber(12).pitOutLap(false)
+				.heldLap(new LapReveal.HeldLap(12, 84.594, 20.1, 40.2, 24.294,
+						List.of(2049, 0), List.of(2051), List.of(2064), 200, 180, 290))
+				.revealed(new LapReveal.Revealed("1:24.100", "20.000", "40.000", "24.100",
+						List.of(2048), List.of(2049), List.of(2048, 2048), 199, 181, 288))
 				.stint(2, 10, "HARD", 3)
 				.build();
 

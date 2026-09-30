@@ -5,6 +5,10 @@ import io.github.sever0x.opentelemetry.event.RawEvent;
 import jakarta.annotation.Nullable;
 import tools.jackson.databind.JsonNode;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
 /**
  * Reads fields out of an OpenF1 payload without ever throwing.
  *
@@ -27,7 +31,11 @@ public final class Payloads {
 	/** The field as an {@code int}, or {@code null} if it is absent, null or not a number. */
 	@Nullable
 	public static Integer intField(JsonNode payload, String field) {
-		JsonNode value = payload.get(field);
+		return intValue(payload.get(field));
+	}
+
+	@Nullable
+	private static Integer intValue(@Nullable JsonNode value) {
 		if (value == null || value.isNull()) {
 			return null;
 		}
@@ -64,6 +72,34 @@ public final class Payloads {
 		} catch (RuntimeException e) {
 			return null;
 		}
+	}
+
+	/**
+	 * The field as a list of {@code int}s, or {@code null} if it is absent, null or not an array. An
+	 * element that is null or not a number reads as {@code 0}: in a mini-sector list that is the code
+	 * for no data, and OpenF1 leaves single codes empty in most laps of a race.
+	 */
+	@Nullable
+	public static List<Integer> intList(JsonNode payload, String field) {
+		JsonNode value = payload.get(field);
+		if (value == null || !value.isArray()) {
+			return null;
+		}
+		List<Integer> codes = new ArrayList<>(value.size());
+		for (JsonNode element : value) {
+			codes.add(Objects.requireNonNullElse(intValue(element), 0));
+		}
+		return List.copyOf(codes);
+	}
+
+	/** The field as a {@code boolean}, or {@code null} if it is absent, null or not a boolean. */
+	@Nullable
+	public static Boolean booleanField(JsonNode payload, String field) {
+		JsonNode value = payload.get(field);
+		if (value == null || !value.isBoolean()) {
+			return null;
+		}
+		return value.booleanValue();
 	}
 
 	/**
