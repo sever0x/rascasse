@@ -74,3 +74,16 @@ h1 {
 	color: #e2707a;
 	font-size: 0.85rem;
 }
+
+.dashboard-controls {
+	display: flex;
+	justify-content: flex-end;
+}
+
+/* A box of the grid. The content scrolls inside it, so a small box never spills over its neighbour. */
+.dashboard-block {
+	background: #1a1a24;
+	border: 1px solid #2a2a35;
+	border-radius: 4px;
+	overflow: auto;
+}
