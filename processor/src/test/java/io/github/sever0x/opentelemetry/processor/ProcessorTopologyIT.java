@@ -257,16 +257,20 @@ class ProcessorTopologyIT {
 	}
 
 	@Test
-	void sessionTopicsHaveOnePartitionAndDeletePolicy() throws Exception {
+	void sessionTopicsHaveOnePartitionAndDeletePolicy() {
+		// The broker answers for a topic a moment after the admin created it, and this test can be the
+		// first to run after the context starts.
 		try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
 			for (String topic : List.of(Topics.SESSION_STATE, Topics.SESSION_FEED, Topics.SESSION_RESULTS)) {
-				TopicDescription description = admin.describeTopics(List.of(topic))
-						.allTopicNames().get(30, TimeUnit.SECONDS).get(topic);
-				assertThat(description.partitions()).as(topic).hasSize(1);
+				Awaitility.await().atMost(Duration.ofSeconds(30)).ignoreExceptions().untilAsserted(() -> {
+					TopicDescription description = admin.describeTopics(List.of(topic))
+							.allTopicNames().get(30, TimeUnit.SECONDS).get(topic);
+					assertThat(description.partitions()).as(topic).hasSize(1);
 
-				ConfigResource resource = new ConfigResource(ConfigResource.Type.TOPIC, topic);
-				Config config = admin.describeConfigs(List.of(resource)).all().get(30, TimeUnit.SECONDS).get(resource);
-				assertThat(config.get("cleanup.policy").value()).as(topic).isEqualTo("delete");
+					ConfigResource resource = new ConfigResource(ConfigResource.Type.TOPIC, topic);
+					Config config = admin.describeConfigs(List.of(resource)).all().get(30, TimeUnit.SECONDS).get(resource);
+					assertThat(config.get("cleanup.policy").value()).as(topic).isEqualTo("delete");
+				});
 			}
 		}
 	}

@@ -140,8 +140,18 @@ class ProcessorRestoreIT {
 		assertThat(expected.state().sessionBest()).isEqualTo(new BestLap(55, 24, "1:13.372"));
 		assertThat(expected.results().classification()).hasSize(20);
 
-		assertThat(restored.state()).isEqualTo(expected.state());
+		// The header is left out: on a broker the task takes race control, weather and session-laps from
+		// three partitions, in an order the single-partition driver does not reproduce, so which record
+		// raised the last version can differ with or without a restart. The fields cannot.
+		assertThat(contract(restored.state())).isEqualTo(contract(expected.state()));
+		assertThat(restored.state().runId()).isEqualTo(RUN);
 		assertThat(restored.results()).isEqualTo(expected.results());
+	}
+
+	private static SessionState contract(SessionState state) {
+		return new SessionState(state.sessionKey(), state.runId(), 0, Instant.EPOCH, state.phase(), state.qualifyingPart(),
+				state.partClock(), state.knockoutFrom(), state.eliminatedFrom(), state.trackFlag(), state.yellowSectors(),
+				state.drsEnabled(), state.weather(), state.sessionBest(), state.sessionBestSectors(), state.drivers());
 	}
 
 	/** The same records through the driver, in one pass: what the topology writes with no break. */
