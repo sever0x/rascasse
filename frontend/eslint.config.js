@@ -22,11 +22,7 @@ export default [
 			}
 		},
 		rules: {
-			'no-unused-vars': ['error', {varsIgnorePattern: '^[A-Z_]'}],
-			// `useLiveLeaderboard` clears the table synchronously when the session changes, which
-			// the rule reads as a cascading render. The reset is deliberate and documented there, so
-			// this warns instead of failing the build until the hook is rewritten around a key.
-			'react-hooks/set-state-in-effect': 'warn'
+			'no-unused-vars': ['error', {varsIgnorePattern: '^[A-Z_]'}]
 		}
 	},
 	{
