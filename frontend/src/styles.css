@@ -39,6 +39,113 @@ h1 {
 	opacity: 0.5;
 }
 
+.tower-header {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	padding: 0 0.8rem;
+}
+
+.tower-header h2 {
+	margin: 0.6rem 0 0;
+	font-size: 1rem;
+	text-transform: uppercase;
+}
+
+.lap-counter {
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+
+.leaderboard .gap,
+.leaderboard .interval,
+.leaderboard .last-lap,
+.leaderboard .s1,
+.leaderboard .s2,
+.leaderboard .s3 {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Timing colours as broadcast shows them: purple is the best of the session, green the driver's own
+   best, white anything else. */
+.leaderboard .best-session {
+	color: #b36bff;
+}
+
+.leaderboard .best-personal {
+	color: #3ddc84;
+}
+
+.mini-sector-group {
+	display: inline-flex;
+	gap: 1px;
+	margin-right: 4px;
+}
+
+.mini-sector {
+	display: inline-block;
+	width: 6px;
+	height: 10px;
+	border-radius: 1px;
+}
+
+.mini-yellow {
+	background: #f5d547;
+}
+
+.mini-green {
+	background: #3ddc84;
+}
+
+.mini-purple {
+	background: #b36bff;
+}
+
+.mini-pit {
+	background: #4aa3ff;
+}
+
+.mini-none {
+	background: #4a4a55;
+}
+
+.badge {
+	display: inline-block;
+	margin-right: 0.25rem;
+	padding: 0 0.3rem;
+	border-radius: 3px;
+	font-size: 0.75rem;
+	font-weight: 600;
+}
+
+.badge-out {
+	background: #2a2a35;
+}
+
+.badge-blue {
+	background: #1f5fd1;
+}
+
+.badge-penalty,
+.badge-investigation {
+	background: #c9a227;
+	color: #12121a;
+}
+
+.badge-black-white {
+	background: linear-gradient(135deg, #f2f2f2 50%, #12121a 50%);
+	color: #e2707a;
+}
+
+/* Qualifying: the rows that would drop out if the part ended now, and the drivers already out. */
+.leaderboard tr.knockout {
+	background: rgba(226, 112, 122, 0.12);
+}
+
+.leaderboard tr.eliminated {
+	opacity: 0.45;
+}
+
 .colour {
 	display: inline-block;
 	width: 0.6rem;
