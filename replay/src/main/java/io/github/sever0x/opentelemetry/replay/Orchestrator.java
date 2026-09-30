@@ -318,13 +318,16 @@ public class Orchestrator {
 	 *
 	 * <p>A cancelled broadcast returns normally rather than throwing: {@link #replay} catches the
 	 * interrupt and restores the flag, so the flag - not an exception - is what says how this ended.
+	 * Either flag makes the run CANCELLED: {@link #stop} sets the cancellation flag before it
+	 * interrupts, and a run that ends its timeline between the two withholds its results. FINISHED
+	 * would then name a run whose results never went out.
 	 */
 	private void run(long sessionKey, Broadcast broadcast) {
 		broadcast.started = true;
 		BroadcastPhase outcome = BroadcastPhase.FAILED;
 		try {
 			doReplay(sessionKey, broadcast);
-			outcome = Thread.currentThread().isInterrupted() ? BroadcastPhase.CANCELLED : BroadcastPhase.FINISHED;
+			outcome = broadcast.cancelled || Thread.currentThread().isInterrupted() ? BroadcastPhase.CANCELLED : BroadcastPhase.FINISHED;
 		} catch (InterruptedException e) {
 			// Thrown by emit, which answers the cancellation flag rather than the interrupt flag: this
 			// run was stopped even if nothing ever interrupted its thread.

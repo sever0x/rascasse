@@ -19,6 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Field;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -28,6 +29,7 @@ import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -286,6 +288,28 @@ class ReleaseGateTest {
 				.allMatch(event -> lastTimedRecord.equals(event.eventTime()));
 	}
 
+	/**
+	 * {@code stop} sets the cancellation flag first and interrupts the thread second. A run that ends
+	 * its timeline between the two withholds its results, and must then not report the session as
+	 * played to the end: FINISHED is the phase a viewer reads as "results are on the way". The flag is
+	 * set here from the sink, on the thread of the run, right after the last timeline record, with no
+	 * interrupt - the exact state that window leaves.
+	 */
+	@Test
+	void aRunCancelledAfterItsLastTimelineRecordEndsCancelledNotFinished() {
+		sink.onSend = event -> {
+			if (LAST_TIMELINE_RECORD.equals(event.eventTime()) && StreamType.POSITION.id().equals(event.type())) {
+				setCancelledOfTheRun();
+			}
+		};
+
+		orchestrator.start(SESSION);
+
+		await().atMost(Duration.ofSeconds(5)).until(() -> !orchestrator.state(SESSION).running());
+		assertThat(sink.events).noneMatch(ReleaseGateTest::isAfterTimeline);
+		assertThat(orchestrator.state(SESSION).phase()).isEqualTo(BroadcastPhase.CANCELLED);
+	}
+
 	@Test
 	void stateCarriesTheSpeedAndTelemetryTheRunStartedWith() {
 		when(replayProperties.isTelemetry()).thenReturn(true);
@@ -316,6 +340,20 @@ class ReleaseGateTest {
 
 		assertThat(sink.firstTimelineRecord.await(5, TimeUnit.SECONDS)).isTrue();
 		assertThat(orchestrator.isRunning(SESSION)).isTrue();
+	}
+
+	/** The first half of {@code stop}, without the interrupt that follows it. */
+	private void setCancelledOfTheRun() {
+		try {
+			Field lock = Orchestrator.class.getDeclaredField("sessionLock");
+			lock.setAccessible(true);
+			Object broadcast = ((Map<?, ?>) lock.get(orchestrator)).get(String.valueOf(SESSION));
+			Field cancelled = broadcast.getClass().getDeclaredField("cancelled");
+			cancelled.setAccessible(true);
+			cancelled.setBoolean(broadcast, true);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	private void manifest(StreamType... types) throws IOException {
@@ -398,9 +436,13 @@ class ReleaseGateTest {
 
 		private volatile int flushes;
 
+		/** Runs on the thread of the broadcast, after the record is kept. */
+		private volatile Consumer<RawEvent> onSend = event -> { };
+
 		@Override
 		public void send(RawEvent event) {
 			events.add(event);
+			onSend.accept(event);
 			if (StreamType.byId(event.type()).release() == StreamType.Release.TIMELINE) {
 				firstTimelineRecord.countDown();
 			}
