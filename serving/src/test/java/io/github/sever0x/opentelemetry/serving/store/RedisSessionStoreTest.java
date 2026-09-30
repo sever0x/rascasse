@@ -241,4 +241,43 @@ class RedisSessionStoreTest {
 		assertThat(sessionStore.applyState(state(session, RUN_B, 1, TrackFlag.GREEN))).isEqualTo(ApplyResult.NEW_RUN);
 		assertThat(leaderboardStore.snapshot(session)).isEmpty();
 	}
+
+	@Test
+	void firstFeedEventOfANewRunWipesTheRowsOfTheOldOne() {
+		long session = nextSession();
+		leaderboardStore.apply(row(session, RUN_A));
+		sessionStore.applyResults(results(session, RUN_A, 1, 25));
+
+		assertThat(sessionStore.applyFeedEvent(feedEvent(session, RUN_B, "a", EVENT_TIME))).isEqualTo(ApplyResult.NEW_RUN);
+
+		assertThat(leaderboardStore.snapshot(session)).isEmpty();
+		assertThat(sessionStore.results(session)).isEmpty();
+		assertThat(sessionStore.feedSnapshot(session, 100)).extracting(FeedEvent::id).containsExactly("a");
+	}
+
+	@Test
+	void resultsAndFeedOfTheResetRunAreRefused() {
+		long session = nextSession();
+		sessionStore.applyResults(results(session, RUN_A, 1, 25));
+		sessionStore.applyFeedEvent(feedEvent(session, RUN_A, "a", EVENT_TIME));
+
+		leaderboardStore.resetSession(session);
+
+		assertThat(sessionStore.applyResults(results(session, RUN_A, 2, 25))).isEqualTo(ApplyResult.REFUSED);
+		assertThat(sessionStore.applyFeedEvent(feedEvent(session, RUN_A, "b", EVENT_TIME))).isEqualTo(ApplyResult.REFUSED);
+		assertThat(sessionStore.results(session)).isEmpty();
+		assertThat(sessionStore.feedSnapshot(session, 100)).isEmpty();
+	}
+
+	@Test
+	void runIsTheMarkerOfTheSession() {
+		long session = nextSession();
+		assertThat(sessionStore.run(session)).isEmpty();
+
+		sessionStore.applyFeedEvent(feedEvent(session, RUN_A, "a", EVENT_TIME));
+		assertThat(sessionStore.run(session)).contains(RUN_A);
+
+		leaderboardStore.resetSession(session);
+		assertThat(sessionStore.run(session)).contains(RUN_A.plusMillis(1));
+	}
 }

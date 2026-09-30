@@ -8,6 +8,7 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -94,6 +95,12 @@ public class RedisSessionStore implements SessionStore {
 	@Override
 	public Optional<SessionResults> results(long sessionKey) {
 		return read(SessionKeys.results(sessionKey)).map(json -> jsonMapper.readValue(json, SessionResults.class));
+	}
+
+	@Override
+	public Optional<Instant> run(long sessionKey) {
+		return Optional.ofNullable(redisTemplate.opsForValue().get(SessionKeys.marker(sessionKey)))
+				.map(marker -> Instant.ofEpochMilli(Long.parseLong(marker)));
 	}
 
 	private Optional<String> read(String key) {

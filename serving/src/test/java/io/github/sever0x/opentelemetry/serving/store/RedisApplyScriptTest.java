@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The Lua scripts on a real Redis, called directly with the keys and arguments the stores send - not
@@ -269,5 +270,25 @@ class RedisApplyScriptTest {
 		assertThat(redisTemplate.hasKey("lb:" + session + ":feed")).isFalse();
 		assertThat(redisTemplate.hasKey("lb:" + session + ":results")).isFalse();
 		assertThat(redisTemplate.<String, String>opsForHash().keys(hashKey(session))).containsExactly("2");
+	}
+
+	/**
+	 * A caller that passes fewer than six keys would wipe only the data keys it named and leave the
+	 * rest of the old run beside the new one. The guard refuses the call outright instead.
+	 */
+	@Test
+	void aScriptCalledWithFewerThanSixKeysFailsAndWritesNothing() {
+		long session = nextSession();
+		apply(session, 1, 1000, 1, "{\"v\":1}");
+		applyState(session, 1000, 1, "{\"s\":1}");
+
+		assertThatThrownBy(() -> redisTemplate.execute(applyScript,
+				List.of(hashKey(session), verKey(session), markerKey(session)),
+				"1", "2000", "1", "{\"v\":2}", TTL_MILLIS))
+				.hasStackTraceContaining("six keys");
+
+		assertThat(redisTemplate.opsForValue().get(markerKey(session))).isEqualTo("1000");
+		assertThat(redisTemplate.opsForHash().get(hashKey(session), "1")).isEqualTo("{\"v\":1}");
+		assertThat(redisTemplate.hasKey("lb:" + session + ":state")).isTrue();
 	}
 }

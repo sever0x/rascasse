@@ -9,6 +9,7 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -40,17 +41,6 @@ public class ReplayLauncher {
 	private static final Logger LOG = LoggerFactory.getLogger(ReplayLauncher.class);
 
 	/**
-	 * How long a state answer is reused. Polling is per-second and per-tab, while the answer only
-	 * changes when a broadcast starts or ends, so this collapses many tabs into roughly one call a
-	 * second without letting the status visibly lag.
-	 *
-	 * <p>It covers the failed answer too, which is the more expensive of the two to repeat: a cached
-	 * success saves an HTTP call, a cached failure saves a timeout. With replay down, an uncached
-	 * poll pins the thread serving it for the whole connect-plus-read budget.
-	 */
-	private static final Duration STATE_TTL = Duration.ofSeconds(1);
-
-	/**
 	 * Neither map is pruned. {@code lastTriggered} is bounded by the archive, since the controller
 	 * answers 404 for a key the index does not carry before any trigger runs. {@code stateCache} is
 	 * not: the phase is read before the key is checked, so a client asking for keys that do not exist
@@ -63,9 +53,27 @@ public class ReplayLauncher {
 	private final RestClient restClient;
 	private final RestClient lifecycleClient;
 	private final Duration triggerWindow;
+	/**
+	 * How long a state answer is reused: half of {@code serving.stream.status-interval}. Polling is
+	 * per-second and per-tab, so the cache collapses many tabs into a few calls a second.
+	 *
+	 * <p>Half, not the whole interval: the answer carries the playhead, which moves on almost every
+	 * record. The stream checks the status once per interval, and each check lands a little after
+	 * the moment the previous answer was cached. A cache as long as the interval would then serve
+	 * the old playhead to every other check, and the browser's clock would move once in two
+	 * intervals.
+	 *
+	 * <p>It covers the failed answer too, which is the more expensive of the two to repeat: a cached
+	 * success saves an HTTP call, a cached failure saves a timeout. With replay down, an uncached
+	 * poll pins the thread serving it for the whole connect-plus-read budget.
+	 */
+	private final Duration stateTtl;
+	private final Clock clock;
 
-	public ReplayLauncher(ServingProperties servingProperties) {
+	public ReplayLauncher(ServingProperties servingProperties, Clock clock) {
 		ServingProperties.Replay replay = servingProperties.getReplay();
+		this.clock = clock;
+		this.stateTtl = servingProperties.getStream().getStatusInterval().dividedBy(2);
 		this.restClient = client(replay.getBaseUrl(), replay.getTimeout());
 		this.lifecycleClient = client(replay.getBaseUrl(), replay.getLifecycleTimeout());
 		this.triggerWindow = replay.getTriggerWindow();
@@ -85,7 +93,7 @@ public class ReplayLauncher {
 	 *         window; {@code false} if replay could not be reached
 	 */
 	public boolean trigger(long sessionKey) {
-		Instant now = Instant.now();
+		Instant now = clock.instant();
 		Instant previous = lastTriggered.get(sessionKey);
 		if (previous != null && previous.plus(triggerWindow).isAfter(now)) {
 			return true;
@@ -147,14 +155,14 @@ public class ReplayLauncher {
 	 * What replay says this session is doing.
 	 *
 	 * <p>"Could not be reached" is cached like any other answer, for the same window. See
-	 * {@link #STATE_TTL} for why the failure is the one that has to be.
+	 * {@link #stateTtl} for why the failure is the one that has to be.
 	 *
 	 * @return empty if replay could not be reached - which the caller reports as a status of its own
 	 *         rather than guessing between "never played" and "finished"
 	 */
 	public Optional<BroadcastState> state(long sessionKey) {
 		CachedState cached = stateCache.get(sessionKey);
-		if (cached != null && cached.expiresAt.isAfter(Instant.now())) {
+		if (cached != null && cached.expiresAt.isAfter(clock.instant())) {
 			return Optional.ofNullable(cached.state);
 		}
 		try {
@@ -172,7 +180,7 @@ public class ReplayLauncher {
 	}
 
 	private void cache(long sessionKey, @Nullable BroadcastState state) {
-		stateCache.put(sessionKey, new CachedState(state, Instant.now().plus(STATE_TTL)));
+		stateCache.put(sessionKey, new CachedState(state, clock.instant().plus(stateTtl)));
 	}
 
 	/**
