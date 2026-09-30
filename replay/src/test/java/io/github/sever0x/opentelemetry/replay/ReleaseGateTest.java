@@ -3,6 +3,7 @@ package io.github.sever0x.opentelemetry.replay;
 import io.github.sever0x.opentelemetry.data.storage.index.SessionIndex;
 import io.github.sever0x.opentelemetry.data.storage.index.SessionIndexReader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
+import io.github.sever0x.opentelemetry.event.BroadcastTick;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.replay.messaging.EventSink;
 import io.github.sever0x.opentelemetry.replay.properties.ReplayProperties;
@@ -310,6 +311,27 @@ class ReleaseGateTest {
 		assertThat(orchestrator.state(SESSION).phase()).isEqualTo(BroadcastPhase.CANCELLED);
 	}
 
+	/**
+	 * {@code shutdownNow} landing while the results are on their way: an interrupt with no cancellation
+	 * flag, after the gate has let the results through. The interrupt is set here from the sink, on the
+	 * thread of the run, right after the first result record - so the rest of the results must stay
+	 * unsent, and the run ends CANCELLED.
+	 */
+	@Test
+	void anInterruptDuringTheResultsStopsTheRemainingResults() {
+		sink.onSend = event -> {
+			if (StreamType.SESSION_RESULT.id().equals(event.type())) {
+				Thread.currentThread().interrupt();
+			}
+		};
+
+		orchestrator.start(SESSION);
+
+		await().atMost(Duration.ofSeconds(5)).until(() -> !orchestrator.state(SESSION).running());
+		assertThat(sink.events).filteredOn(ReleaseGateTest::isAfterTimeline).hasSize(1);
+		assertThat(orchestrator.state(SESSION).phase()).isEqualTo(BroadcastPhase.CANCELLED);
+	}
+
 	@Test
 	void stateCarriesTheSpeedAndTelemetryTheRunStartedWith() {
 		when(replayProperties.isTelemetry()).thenReturn(true);
@@ -446,6 +468,10 @@ class ReleaseGateTest {
 			if (StreamType.byId(event.type()).release() == StreamType.Release.TIMELINE) {
 				firstTimelineRecord.countDown();
 			}
+		}
+
+		@Override
+		public void sendTick(BroadcastTick tick) {
 		}
 
 		@Override

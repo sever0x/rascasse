@@ -2,6 +2,7 @@ package io.github.sever0x.opentelemetry.replay;
 
 import io.github.sever0x.opentelemetry.data.storage.index.SessionIndexReader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
+import io.github.sever0x.opentelemetry.event.BroadcastTick;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.replay.merge.InMemoryTape;
 import io.github.sever0x.opentelemetry.replay.merge.KWayMerger;
@@ -71,6 +72,7 @@ public class Orchestrator {
 	private final StintTimeResolver stintTimeResolver;
 	private final SessionIndexReader sessionIndexReader;
 	private final Clock clock;
+	private final Sleeper sleeper;
 
 	@Autowired
 	public Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader) {
@@ -79,6 +81,14 @@ public class Orchestrator {
 
 	/** Lets a test replace the wall clock {@link #nextRunId} reads, without touching the Spring wiring. */
 	Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader, Clock clock) {
+		this(manifestReader, jsonReader, eventSink, replayProperties, stintTimeResolver, sessionIndexReader, clock, Thread::sleep);
+	}
+
+	/**
+	 * Lets a test replace the wall clock and the sleep the pacing of the timeline runs on. The sleeper
+	 * must move the clock by the time it sleeps, as a real sleep does.
+	 */
+	Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader, Clock clock, Sleeper sleeper) {
 		this.manifestReader = manifestReader;
 		this.jsonReader = jsonReader;
 		this.eventSink = eventSink;
@@ -86,6 +96,14 @@ public class Orchestrator {
 		this.stintTimeResolver = stintTimeResolver;
 		this.sessionIndexReader = sessionIndexReader;
 		this.clock = clock;
+		this.sleeper = sleeper;
+	}
+
+	/** How the pacing of the timeline waits. {@link Thread#sleep(Duration)} outside of tests. */
+	@FunctionalInterface
+	interface Sleeper {
+
+		void sleep(Duration duration) throws InterruptedException;
 	}
 
 	/** What {@link #start} did, so the REST layer can answer 202, 409 or 404 instead of always 202. */
@@ -329,8 +347,8 @@ public class Orchestrator {
 			doReplay(sessionKey, broadcast);
 			outcome = broadcast.cancelled || Thread.currentThread().isInterrupted() ? BroadcastPhase.CANCELLED : BroadcastPhase.FINISHED;
 		} catch (InterruptedException e) {
-			// Thrown by emit, which answers the cancellation flag rather than the interrupt flag: this
-			// run was stopped even if nothing ever interrupted its thread.
+			// Thrown by emit and tick, which answer the cancellation flag - this run was stopped even if
+			// nothing ever interrupted its thread - and by emitSnapshot on the interrupt flag.
 			outcome = BroadcastPhase.CANCELLED;
 			LOG.info("Replay of session {} was stopped", sessionKey);
 		} catch (Exception e) {
@@ -380,7 +398,7 @@ public class Orchestrator {
 			}
 
 			emitSnapshot(beforeTimeline, manifest.sessionStart(), manifest, broadcast);
-			replay(buildSources(timeseries, derivedTime, manifest, broadcast.runId), broadcast);
+			replay(sessionKey, buildSources(timeseries, derivedTime, manifest, broadcast.runId), broadcast);
 
 			if (broadcast.cancelled || Thread.currentThread().isInterrupted()) {
 				LOG.info("Broadcast of session {} was stopped before the end of its timeline; its results stay unsent", sessionKey);
@@ -477,12 +495,19 @@ public class Orchestrator {
 	 * <p>The records are walked with an iterator and not with {@code forEach}, because {@link #emit}
 	 * ends the snapshot by throwing and a lambda cannot. This loop has no timeline to pace it, so a
 	 * stop that is not seen here sends the whole remainder of the snapshot.
+	 *
+	 * <p>Each record also checks the interrupt flag, which {@link #emit} does not read. It is the only
+	 * trace of {@code shutdownNow}, and one that lands after the gate let the results through would
+	 * otherwise send all of them from a run that ends CANCELLED.
 	 */
 	private void emitSnapshot(List<ResolvedStream> streams, Instant stamp, ResolvedManifest manifest, Broadcast broadcast) throws IOException, InterruptedException {
 		for (ResolvedStream stream : streams) {
 			for (String file : stream.files()) {
 				try (Stream<JsonNode> lines = jsonReader.readLines(file)) {
 					for (Iterator<JsonNode> nodes = lines.iterator(); nodes.hasNext(); ) {
+						if (Thread.currentThread().isInterrupted()) {
+							throw new InterruptedException("interrupted");
+						}
 						emit(broadcast, RawEvent.of(manifest.sessionKey(), broadcast.runId, stream.type(), stamp, nodes.next()));
 					}
 				}
@@ -512,6 +537,17 @@ public class Orchestrator {
 	}
 
 	/**
+	 * Sends the clock of the broadcast. The same check as {@link #emit}, for the same reasons: a tick
+	 * of a stopped run would tell a reader downstream the run is still playing.
+	 */
+	private void tick(Broadcast broadcast, BroadcastTick tick) throws InterruptedException {
+		if (broadcast.cancelled) {
+			throw new InterruptedException("stop requested");
+		}
+		eventSink.sendTick(tick);
+	}
+
+	/**
 	 * K-way merge the time-ordered sources (TIMESERIES + derived stints) into a single stream and emit
 	 * it, holding the original tempo (scaled by {@code replay.speed}).
 	 *
@@ -529,33 +565,46 @@ public class Orchestrator {
 	 * than the tempo leaves the deadline in the past on every record, no sleep happens, and a stop
 	 * request would then be seen only when the timeline runs out - hours later.
 	 */
-	private void replay(List<MergeSource> sources, Broadcast broadcast) {
-		int speed = broadcast.speed;
-		Instant eventStart = null;
-		Instant wallStart = null;
+	private void replay(long sessionKey, List<MergeSource> sources, Broadcast broadcast) {
+		Tempo tempo = null;
 		try (KWayMerger merger = new KWayMerger(sources)) {
 			while (merger.hasNext()) {
 				if (broadcast.cancelled || Thread.currentThread().isInterrupted()) {
 					throw new InterruptedException("stop requested");
 				}
 				var rawEvent = merger.next();
-				if (eventStart == null) {
-					eventStart = rawEvent.eventTime();
-					wallStart = Instant.now();
-				} else {
-					long elapsedWallNs = Duration.between(eventStart, rawEvent.eventTime()).toNanos() / speed;
-					Instant deadline = wallStart.plusNanos(elapsedWallNs);
-					long sleepMillis = Duration.between(Instant.now(), deadline).toMillis();
-					if (sleepMillis > 0) {
-						Thread.sleep(sleepMillis);
-					}
+				if (tempo == null) {
+					tempo = new Tempo(broadcast.speed, rawEvent.eventTime(), clock.instant());
 				}
+				waitFor(sessionKey, rawEvent.eventTime(), tempo, broadcast);
 				emit(broadcast, rawEvent);
 				broadcast.advancePlayhead(rawEvent.eventTime());
 			}
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 			LOG.warn("Replay timeseries interrupted", e);
+		}
+	}
+
+	/**
+	 * Waits until the record of {@code eventTime} is due, and sends a tick of the broadcast clock
+	 * whenever one falls due on the way. The sleep is cut into pieces no longer than the tick interval:
+	 * at 1x two records can be minutes apart, and the clock downstream must not stop for that long.
+	 *
+	 * <p>A tick is also sent when no sleep is left - a run behind its tempo still sends one every
+	 * interval, between two records.
+	 */
+	private void waitFor(long sessionKey, Instant eventTime, Tempo tempo, Broadcast broadcast) throws InterruptedException {
+		Instant deadline = tempo.deadline(eventTime);
+		while (true) {
+			Instant now = clock.instant();
+			if (tempo.tickDue(now)) {
+				tick(broadcast, new BroadcastTick(sessionKey, broadcast.runId, tempo.tick(now, eventTime)));
+			}
+			if (Duration.between(now, deadline).toMillis() <= 0) {
+				return;
+			}
+			sleeper.sleep(tempo.nextSleep(now, deadline));
 		}
 	}
 

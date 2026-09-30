@@ -15,6 +15,9 @@ public final class Topics {
 	/** Carries the {@link SessionResults} of each session, keyed by the session key. */
 	public static final String SESSION_RESULTS = "session.results";
 
+	/** Carries each {@link BroadcastTick} of a session, keyed by the session key. Replay declares it. */
+	public static final String BROADCAST_CLOCK = "broadcast.clock";
+
 	/** Where a record the processor could not deserialize is recovered to. */
 	public static final String PROCESSOR_DLT = "processor.dlt";
 
