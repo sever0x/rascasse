@@ -71,6 +71,7 @@ public class Orchestrator {
 	private final StintTimeResolver stintTimeResolver;
 	private final SessionIndexReader sessionIndexReader;
 	private final Clock clock;
+	private final Sleeper sleeper;
 
 	@Autowired
 	public Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader) {
@@ -79,6 +80,14 @@ public class Orchestrator {
 
 	/** Lets a test replace the wall clock {@link #nextRunId} reads, without touching the Spring wiring. */
 	Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader, Clock clock) {
+		this(manifestReader, jsonReader, eventSink, replayProperties, stintTimeResolver, sessionIndexReader, clock, Thread::sleep);
+	}
+
+	/**
+	 * Lets a test replace the wall clock and the sleep the pacing of the timeline runs on. The sleeper
+	 * must move the clock by the time it sleeps, as a real sleep does.
+	 */
+	Orchestrator(ManifestReader manifestReader, JsonReader jsonReader, EventSink eventSink, ReplayProperties replayProperties, StintTimeResolver stintTimeResolver, SessionIndexReader sessionIndexReader, Clock clock, Sleeper sleeper) {
 		this.manifestReader = manifestReader;
 		this.jsonReader = jsonReader;
 		this.eventSink = eventSink;
@@ -86,6 +95,14 @@ public class Orchestrator {
 		this.stintTimeResolver = stintTimeResolver;
 		this.sessionIndexReader = sessionIndexReader;
 		this.clock = clock;
+		this.sleeper = sleeper;
+	}
+
+	/** How the pacing of the timeline waits. {@link Thread#sleep(Duration)} outside of tests. */
+	@FunctionalInterface
+	interface Sleeper {
+
+		void sleep(Duration duration) throws InterruptedException;
 	}
 
 	/** What {@link #start} did, so the REST layer can answer 202, 409 or 404 instead of always 202. */
@@ -541,13 +558,13 @@ public class Orchestrator {
 				var rawEvent = merger.next();
 				if (eventStart == null) {
 					eventStart = rawEvent.eventTime();
-					wallStart = Instant.now();
+					wallStart = clock.instant();
 				} else {
 					long elapsedWallNs = Duration.between(eventStart, rawEvent.eventTime()).toNanos() / speed;
 					Instant deadline = wallStart.plusNanos(elapsedWallNs);
-					long sleepMillis = Duration.between(Instant.now(), deadline).toMillis();
-					if (sleepMillis > 0) {
-						Thread.sleep(sleepMillis);
+					Duration sleep = Duration.between(clock.instant(), deadline);
+					if (sleep.toMillis() > 0) {
+						sleeper.sleep(sleep);
 					}
 				}
 				emit(broadcast, rawEvent);

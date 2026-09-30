@@ -1,5 +1,6 @@
 package io.github.sever0x.opentelemetry.replay.messaging;
 
+import io.github.sever0x.opentelemetry.event.BroadcastTick;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,5 +19,9 @@ public class ConsoleEventSink implements EventSink {
 				event.type(), event.driverNumber(),
 				event.eventTime() != null ? event.eventTime() : "(snapshot)",
 				event.payload());
+	}
+
+	@Override
+	public void sendTick(BroadcastTick tick) {
 	}
 }

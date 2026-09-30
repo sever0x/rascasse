@@ -1,6 +1,7 @@
 package io.github.sever0x.opentelemetry.replay.messaging;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
+import io.github.sever0x.opentelemetry.event.BroadcastTick;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,6 +54,10 @@ public class KafkaEventProducer implements EventSink {
 		// buffer exhausted past max.block.ms, a closed producer) never reaches the broker, and the
 		// throw propagates - such a record must not leave the tally claiming it was handed over.
 		current.attempted.incrementAndGet();
+	}
+
+	@Override
+	public void sendTick(BroadcastTick tick) {
 	}
 
 	/**
