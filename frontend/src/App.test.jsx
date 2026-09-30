@@ -1,10 +1,39 @@
-import {describe, it, expect, vi, beforeEach} from 'vitest';
-import {render, screen} from '@testing-library/react';
+import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
+import {render, screen, within} from '@testing-library/react';
 import App from './App.jsx';
 import {STATUS_LABEL} from './statusLabels.js';
-import {useLiveLeaderboard} from './useLiveLeaderboard.js';
+import {useLiveSession} from './useLiveSession.js';
+import {FakeEventSource} from './testSupport/FakeEventSource.js';
 
-vi.mock('./useLiveLeaderboard.js', () => ({useLiveLeaderboard: vi.fn()}));
+vi.mock('./useLiveSession.js', () => ({useLiveSession: vi.fn()}));
+
+// jsdom measures no width; the mock grid renders its children in place, as DashboardLayout.test does.
+vi.mock('react-grid-layout', () => ({
+	GridLayout: props => <div data-testid="grid">{props.children}</div>,
+	useContainerWidth: () => ({width: 1200, containerRef: {current: null}, mounted: true, measureWidth: () => {}})
+}));
+
+function live(overrides = {}) {
+	return {
+		status: null,
+		rows: [],
+		stale: false,
+		session: null,
+		feed: [],
+		results: null,
+		playhead: null,
+		speed: null,
+		playheadReceivedAt: null,
+		apply: vi.fn(),
+		...overrides
+	};
+}
+
+const blockOf = heading => screen.getByRole('heading', {name: heading}).closest('.dashboard-block');
+
+const blockById = id => document.querySelector(`[data-block="${id}"]`);
+
+const RUN = '2023-05-28T12:00:00.000Z';
 
 describe('STATUS_LABEL', () => {
 	it('everyStatusHasOneLabel', () => {
@@ -23,19 +52,79 @@ describe('STATUS_LABEL', () => {
 describe('App', () => {
 	beforeEach(() => {
 		globalThis.fetch = vi.fn().mockResolvedValue({ok: true, json: async () => []});
+		FakeEventSource.reset();
+		vi.stubGlobal('EventSource', FakeEventSource);
+		localStorage.clear();
+		useLiveSession.mockReset();
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
 	});
 
 	it('notFoundShowsNoSuchSessionNotTheApiText', () => {
-		useLiveLeaderboard.mockReturnValue({
-			status: 'not-found',
-			rows: [],
-			stale: false,
-			apply: vi.fn()
-		});
+		useLiveSession.mockReturnValue(live({status: 'not-found'}));
 
 		render(<App/>);
 
-		expect(screen.getByText('no such session')).toBeTruthy();
+		expect(screen.queryByText('no such session')).not.toBeNull();
 		expect(screen.queryByText(/No complete session/i)).toBeNull();
+	});
+
+	it('usesLiveSessionInsteadOfLiveLeaderboard', () => {
+		useLiveSession.mockReturnValue(live({
+			status: 'live',
+			rows: [{driverNumber: 1, code: 'VER', fullName: 'Max Verstappen', position: 1, lapNumber: 12}]
+		}));
+
+		render(<App/>);
+
+		expect(useLiveSession).toHaveBeenCalledWith(null);
+		const tower = document.querySelector('[data-block="timing-tower"]');
+		expect(tower).not.toBeNull();
+		expect(within(tower).queryByText('VER')).not.toBeNull();
+	});
+
+	it('resultsBlockIsAPlaceholderWithItsTitle', () => {
+		useLiveSession.mockReturnValue(live());
+
+		render(<App/>);
+
+		expect(screen.queryByRole('heading', {name: 'Results'})).not.toBeNull();
+		expect(blockOf('Results')).not.toBeNull();
+		expect(screen.queryByRole('button', {name: 'Reset layout'})).not.toBeNull();
+	});
+
+	it('everyBlockRendersItsOwnComponent', () => {
+		useLiveSession.mockReturnValue(live({
+			status: 'live',
+			rows: [{driverNumber: 16, code: 'LEC', fullName: 'Charles Leclerc', teamColour: 'E8002D', position: 6}],
+			feed: [
+				{
+					sessionKey: 9094, runId: RUN, id: 'rc1', eventTime: '2023-05-28T13:08:07Z', kind: 'INVESTIGATION',
+					driverNumbers: [27], message: 'CAR 27 (HUL) UNDER INVESTIGATION'
+				},
+				{
+					sessionKey: 9094, runId: RUN, id: 'tr1', eventTime: '2023-05-28T13:10:00Z', kind: 'TEAM_RADIO',
+					driverNumbers: [16], recordingUrl: 'https://livetiming.formula1.com/radio/LEC.mp3'
+				}
+			]
+		}));
+
+		render(<App/>);
+
+		const header = blockById('session-header');
+		expect(header?.querySelector('.session-header'), 'session-header').not.toBeNull();
+
+		const feed = blockById('race-control-feed');
+		expect(feed?.querySelector('.feed-panel'), 'race-control-feed').not.toBeNull();
+		expect(within(feed).queryByText(/UNDER INVESTIGATION/)).not.toBeNull();
+
+		const radio = blockById('team-radio');
+		expect(radio?.querySelector('.radio'), 'team-radio').not.toBeNull();
+		expect(within(radio).queryByRole('button', {name: /Radio on/i})).not.toBeNull();
+		expect(within(radio).queryByText('LEC')).not.toBeNull();
+
+		expect(blockById('timing-tower')?.querySelector('table.leaderboard'), 'timing-tower').not.toBeNull();
 	});
 });

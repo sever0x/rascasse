@@ -260,6 +260,18 @@ describe('useLiveSession', () => {
 		expect(result.current.status).toBe('starting');
 	});
 
+	it('runIdOfTheLastSnapshotIsExposed', async () => {
+		const {result} = await mountAndConnect();
+		const source = FakeEventSource.instances[0];
+		expect(result.current.runId).toBeNull();
+
+		act(() => source.emit('snapshot', snapshot({runId: RUN_A})));
+		expect(result.current.runId).toBe(RUN_A);
+
+		act(() => source.emit('snapshot', snapshot({runId: RUN_B, status: 'starting'})));
+		expect(result.current.runId).toBe(RUN_B);
+	});
+
 	it('coldResponseSeedsSessionFeedAndResults', async () => {
 		const {result} = await mountAndConnect(9094, coldBody({
 			rows: [row()],

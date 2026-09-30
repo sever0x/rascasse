@@ -48,6 +48,7 @@ function viewOf(model) {
 function initialState(sessionKey) {
 	return {
 		sessionKey,
+		runId: null,
 		status: null,
 		rows: [],
 		session: null,
@@ -72,8 +73,8 @@ function initialState(sessionKey) {
  * and so is a `session` or `results` frame that carries such a `runId`. Feed events are kept by
  * `id`, so an at-least-once repeat shows once, and come out ordered by `eventTime`.
  *
- * `playheadReceivedAt` is the wall time the last `status` frame arrived; `useBroadcastClock` runs
- * the broadcast clock from it. A snapshot of a new run clears the playhead, since the one held
+ * `runId` is the run of the last snapshot, `null` before the first one. `playheadReceivedAt` is the
+ * wall time the last `status` frame arrived; `useBroadcastClock` runs the broadcast clock from both. A snapshot of a new run clears the playhead, since the one held
  * belongs to the run before.
  *
  * A dropped connection sets `stale` and retries with a 1s/2s/5s/5s.. backoff for as long as the
@@ -130,7 +131,7 @@ export function useLiveSession(sessionKey) {
 			modelRef.current = modelOf(frame, frame.runId);
 			backoffStepRef.current = 0;
 			const clock = newRun ? {playhead: null, speed: null, playheadReceivedAt: null} : {};
-			commit({status: frame.status, stale: false, ...clock});
+			commit({runId: frame.runId ?? null, status: frame.status, stale: false, ...clock});
 		};
 
 		const applyDelta = (frame) => {
