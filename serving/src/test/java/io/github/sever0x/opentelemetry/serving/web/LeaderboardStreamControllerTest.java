@@ -151,6 +151,7 @@ class LeaderboardStreamControllerTest {
 
 	private static EnrichedRow row(int driverNumber, long version) {
 		return new EnrichedRow(SESSION, driverNumber, RUN, version, RUN.plusSeconds(version),
-				"VER", "Max Verstappen", "Red Bull Racing", "3671C6", 1, 0, null, null, null, null, null);
+				"VER", "Max Verstappen", "Red Bull Racing", "3671C6", 1, 0, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 	}
 }

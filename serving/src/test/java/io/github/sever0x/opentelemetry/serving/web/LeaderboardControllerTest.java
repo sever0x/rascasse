@@ -60,7 +60,8 @@ class LeaderboardControllerTest {
 		when(sessionCatalog.isReplayable(SESSION)).thenReturn(true);
 		when(store.snapshot(SESSION)).thenReturn(List.of(
 				new EnrichedRow(SESSION, 1, RUN, 1, RUN, "VER", "Max VERSTAPPEN", "Red Bull Racing", "3671C6",
-						1, 0, null, null, null, null, null)));
+						1, 0, null, null, null, null, null,
+						null, null, null, null, null, null, null, null, null, null, null, null)));
 	}
 
 	@Test

@@ -41,7 +41,8 @@ class ServingEnrichedListenerIT {
 	@Test
 	void appliesARowProducedOnTheEnrichedTopic() {
 		EnrichedRow row = new EnrichedRow(9094, 44, RUN, 1, RUN,
-				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 0, null, null, null, null, null);
+				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 0, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 
 		Properties producerProps = new Properties();
 		producerProps.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, brokers);

@@ -91,6 +91,23 @@ final class RawEvents {
 		return RawEvent.of(sessionKey, runId, StreamType.INTERVALS, eventTime, payload);
 	}
 
+	/**
+	 * An {@code intervals} record with a numeric gap and an interval to the car ahead, which OpenF1
+	 * sends as a number, a "+N LAP(S)" string or null, like the gap.
+	 */
+	static RawEvent intervalsWithInterval(long sessionKey, Instant runId, int driverNumber, Instant eventTime,
+			double gapToLeader, Object interval) {
+		ObjectNode payload = intervalsPayload(sessionKey, driverNumber, eventTime);
+		payload.put("gap_to_leader", gapToLeader);
+		switch (interval) {
+			case null -> payload.putNull("interval");
+			case Double seconds -> payload.put("interval", seconds);
+			case String text -> payload.put("interval", text);
+			default -> throw new IllegalArgumentException("interval is a Double, a String or null: " + interval);
+		}
+		return RawEvent.of(sessionKey, runId, StreamType.INTERVALS, eventTime, payload);
+	}
+
 	private static ObjectNode intervalsPayload(long sessionKey, int driverNumber, Instant eventTime) {
 		ObjectNode payload = MAPPER.createObjectNode();
 		payload.put("driver_number", driverNumber);

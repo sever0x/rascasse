@@ -85,7 +85,8 @@ class RedisConcurrentWriteTest {
 			}
 			for (int version : versions) {
 				store.apply(new EnrichedRow(SESSION, 1, RUN, version, RUN,
-						"VER", null, null, null, 1, 0, null, null, null, null, null));
+						"VER", null, null, null, 1, 0, null, null, null, null, null,
+						null, null, null, null, null, null, null, null, null, null, null, null));
 			}
 		};
 	}
