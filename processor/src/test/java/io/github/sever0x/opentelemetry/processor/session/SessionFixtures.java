@@ -27,7 +27,7 @@ import java.util.zip.GZIPInputStream;
  * {@link SessionFacts} and {@link LapHistory} the way the session branch will: race control, weather
  * and laps merged by event time, a deleted lap routed to its driver's history.
  *
- * <p>Records sharing an instant keep the order race control, weather, laps. A laps record without a
+ * <p>A session whose laps were not copied folds race control and weather alone. Records sharing an instant keep the order race control, weather, laps. A laps record without a
  * start takes the start of the timeline, as replay gives it.
  */
 final class SessionFixtures {
@@ -80,7 +80,9 @@ final class SessionFixtures {
 				timeline.add(new Timed(at(record.get("date").asString()), StreamType.WEATHER, record));
 			}
 		}
-		for (JsonNode record : read(sessionKey, "laps")) {
+		// Practice 2 and 3 are here for race control only; their laps are not copied.
+		boolean hasLaps = SessionFixtures.class.getClassLoader().getResource("fixtures/" + sessionKey + "/laps.jsonl.gz") != null;
+		for (JsonNode record : hasLaps ? read(sessionKey, "laps") : List.<JsonNode>of()) {
 			JsonNode start = record.get("date_start");
 			timeline.add(new Timed(start == null || start.isNull() ? Instant.EPOCH : at(start.asString()), StreamType.LAPS, record));
 		}

@@ -2,6 +2,7 @@ package io.github.sever0x.opentelemetry.processor.session;
 
 import io.github.sever0x.opentelemetry.event.Penalty;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -26,7 +27,7 @@ public record DriverFacts(Map<Integer, PartBest> bests, List<Penalty> penalties,
 		if (penalties.contains(penalty)) {
 			return new DriverFacts(bests, penalties, false, blackAndWhite);
 		}
-		List<Penalty> more = new java.util.ArrayList<>(penalties);
+		List<Penalty> more = new ArrayList<>(penalties);
 		more.add(penalty);
 		return new DriverFacts(bests, more, false, blackAndWhite);
 	}
