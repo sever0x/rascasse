@@ -40,6 +40,14 @@ public class ReplayProperties {
 	 */
 	private boolean autorun = false;
 
+	/**
+	 * Whether {@code car_data} and {@code location} go on air. Off by default: they are about a million
+	 * records a race, and nothing downstream reads them yet. Off, the two streams stay out of the merge,
+	 * so their files are not even opened. Separate from {@code sink}, because it decides what is sent,
+	 * not where.
+	 */
+	private boolean telemetry = false;
+
 	public long getSessionKey() {
 		return sessionKey;
 	}
@@ -70,6 +78,14 @@ public class ReplayProperties {
 
 	public void setAutorun(boolean autorun) {
 		this.autorun = autorun;
+	}
+
+	public boolean isTelemetry() {
+		return telemetry;
+	}
+
+	public void setTelemetry(boolean telemetry) {
+		this.telemetry = telemetry;
 	}
 
 	public String getSink() {

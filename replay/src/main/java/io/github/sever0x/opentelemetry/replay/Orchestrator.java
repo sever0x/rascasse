@@ -28,10 +28,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -57,6 +57,9 @@ public class Orchestrator {
 
 	/** How long a stop request waits for a running broadcast to unwind and drain its sink. */
 	private static final Duration SHUTDOWN_GRACE = Duration.ofSeconds(10);
+
+	/** The streams {@code replay.telemetry} keeps off the air. */
+	private static final Set<StreamType> TELEMETRY = EnumSet.of(StreamType.CAR_DATA, StreamType.LOCATION);
 
 	private final ConcurrentHashMap<String, Broadcast> sessionLock = new ConcurrentHashMap<>();
 	private final ExecutorService executorService = Executors.newCachedThreadPool();
@@ -161,7 +164,7 @@ public class Orchestrator {
 				return existing;
 			}
 			Instant previousRunId = existing == null ? null : existing.runId;
-			Broadcast broadcast = new Broadcast(nextRunId(Instant.now(clock), previousRunId));
+			Broadcast broadcast = new Broadcast(nextRunId(Instant.now(clock), previousRunId), replayProperties.getSpeed(), replayProperties.isTelemetry());
 			// Assigned before compute returns, so the map can never hand another thread a Broadcast
 			// whose task is still null.
 			broadcast.task = executorService.submit(() -> run(sessionKey, broadcast));
@@ -315,13 +318,16 @@ public class Orchestrator {
 	 *
 	 * <p>A cancelled broadcast returns normally rather than throwing: {@link #replay} catches the
 	 * interrupt and restores the flag, so the flag - not an exception - is what says how this ended.
+	 * Either flag makes the run CANCELLED: {@link #stop} sets the cancellation flag before it
+	 * interrupts, and a run that ends its timeline between the two withholds its results. FINISHED
+	 * would then name a run whose results never went out.
 	 */
 	private void run(long sessionKey, Broadcast broadcast) {
 		broadcast.started = true;
 		BroadcastPhase outcome = BroadcastPhase.FAILED;
 		try {
 			doReplay(sessionKey, broadcast);
-			outcome = Thread.currentThread().isInterrupted() ? BroadcastPhase.CANCELLED : BroadcastPhase.FINISHED;
+			outcome = broadcast.cancelled || Thread.currentThread().isInterrupted() ? BroadcastPhase.CANCELLED : BroadcastPhase.FINISHED;
 		} catch (InterruptedException e) {
 			// Thrown by emit, which answers the cancellation flag rather than the interrupt flag: this
 			// run was stopped even if nothing ever interrupted its thread.
@@ -341,22 +347,47 @@ public class Orchestrator {
 		}
 	}
 
+	/**
+	 * Sends the session in three parts: the roster before the timeline, the timeline, and the results
+	 * after it.
+	 *
+	 * <p>The results, the grid and the standings give the outcome away, so they go only from a run that
+	 * played its timeline to the end. Two checks say so, and each catches a stop the other misses. The
+	 * cancellation flag is set by {@link #stop} and {@link #forceRelease}. The interrupt flag is the only
+	 * trace of {@code shutdownNow} when the context closes: it sets no cancellation flag, and
+	 * {@link #replay} swallows the interrupt and returns as if the timeline were over. The results are
+	 * stamped with the playhead - the latest timeline record sent - so on the feed and on the clocks
+	 * they come at the end of the session, not an hour before its start.
+	 */
 	private void doReplay(long sessionKey, Broadcast broadcast) throws IOException, InterruptedException {
 		try {
 			ResolvedManifest manifest = manifestReader.readForSession(sessionKey);
-			Map<StreamType.Role, List<ResolvedStream>> streams = new HashMap<>();
+			List<ResolvedStream> beforeTimeline = new ArrayList<>();
+			List<ResolvedStream> timeseries = new ArrayList<>();
+			List<ResolvedStream> derivedTime = new ArrayList<>();
+			List<ResolvedStream> afterTimeline = new ArrayList<>();
 
 			for (ResolvedStream stream : manifest.streams()) {
-				List<ResolvedStream> streamList = streams.getOrDefault(stream.type().role(), new ArrayList<>());
-				streamList.add(stream);
-				streams.put(stream.type().role(), streamList);
+				StreamType type = stream.type();
+				if (!broadcast.telemetry && TELEMETRY.contains(type)) {
+					continue;
+				}
+				switch (type.release()) {
+					case BEFORE_TIMELINE -> beforeTimeline.add(stream);
+					case AFTER_TIMELINE -> afterTimeline.add(stream);
+					case TIMELINE -> (type.role() == StreamType.Role.DERIVED_TIME ? derivedTime : timeseries).add(stream);
+				}
 			}
 
-			List<ResolvedStream> timeseries = streams.getOrDefault(StreamType.Role.TIMESERIES, List.of());
-			List<ResolvedStream> derivedTime = streams.getOrDefault(StreamType.Role.DERIVED_TIME, List.of());
-
-			emitStaticSnapshot(streams.getOrDefault(StreamType.Role.STATIC, List.of()), manifest, broadcast);
+			emitSnapshot(beforeTimeline, manifest.sessionStart(), manifest, broadcast);
 			replay(buildSources(timeseries, derivedTime, manifest, broadcast.runId), broadcast);
+
+			if (broadcast.cancelled || Thread.currentThread().isInterrupted()) {
+				LOG.info("Broadcast of session {} was stopped before the end of its timeline; its results stay unsent", sessionKey);
+				return;
+			}
+			Instant playhead = broadcast.playhead;
+			emitSnapshot(afterTimeline, playhead != null ? playhead : manifest.sessionStart(), manifest, broadcast);
 		} finally {
 			// The sink delivers asynchronously, so the broadcast is only really over once its buffer
 			// has drained. Runs on the failure path too: whatever did get sent still has to land, and
@@ -439,20 +470,20 @@ public class Orchestrator {
 	}
 
 	/**
-	 * Fire STATIC streams (drivers, results, ...) once before the broadcast - they carry no event time.
-	 * Two runs of one session send the same records stamped with the same session start, so the run id
-	 * is the only thing that tells their snapshots apart.
+	 * Sends streams with no event time of their own - the roster before the timeline, the results after
+	 * it - once, every record stamped with {@code stamp}. Two runs of one session send the same records
+	 * with the same stamp, so the run id is the only thing that tells their snapshots apart.
 	 *
 	 * <p>The records are walked with an iterator and not with {@code forEach}, because {@link #emit}
 	 * ends the snapshot by throwing and a lambda cannot. This loop has no timeline to pace it, so a
 	 * stop that is not seen here sends the whole remainder of the snapshot.
 	 */
-	private void emitStaticSnapshot(List<ResolvedStream> staticStreams, ResolvedManifest manifest, Broadcast broadcast) throws IOException, InterruptedException {
-		for (ResolvedStream stream : staticStreams) {
+	private void emitSnapshot(List<ResolvedStream> streams, Instant stamp, ResolvedManifest manifest, Broadcast broadcast) throws IOException, InterruptedException {
+		for (ResolvedStream stream : streams) {
 			for (String file : stream.files()) {
 				try (Stream<JsonNode> lines = jsonReader.readLines(file)) {
 					for (Iterator<JsonNode> nodes = lines.iterator(); nodes.hasNext(); ) {
-						emit(broadcast, RawEvent.of(manifest.sessionKey(), broadcast.runId, stream.type(), manifest.sessionStart(), nodes.next()));
+						emit(broadcast, RawEvent.of(manifest.sessionKey(), broadcast.runId, stream.type(), stamp, nodes.next()));
 					}
 				}
 			}
@@ -489,12 +520,17 @@ public class Orchestrator {
 	 * would otherwise be charged against the timeline. At {@code replay.speed=25} half a second of
 	 * setup is twelve seconds of race emitted back to back with no sleep at all.
 	 *
+	 * <p>The playhead of the run moves after {@link #emit} returned, never before: a record the stop
+	 * refused did not go on air, and the clock of the broadcast must not show it. It never moves back:
+	 * a record with no time of its own (lap 1 of some drivers in practice and qualifying has no
+	 * {@code date_start}) goes out stamped with the session start, wherever its file puts it.
+	 *
 	 * <p>The loop checks the interrupt flag itself. The sleep is not a reliable check: a sink slower
 	 * than the tempo leaves the deadline in the past on every record, no sleep happens, and a stop
 	 * request would then be seen only when the timeline runs out - hours later.
 	 */
 	private void replay(List<MergeSource> sources, Broadcast broadcast) {
-		int speed = replayProperties.getSpeed();
+		int speed = broadcast.speed;
 		Instant eventStart = null;
 		Instant wallStart = null;
 		try (KWayMerger merger = new KWayMerger(sources)) {
@@ -515,6 +551,7 @@ public class Orchestrator {
 					}
 				}
 				emit(broadcast, rawEvent);
+				broadcast.advancePlayhead(rawEvent.eventTime());
 			}
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -532,6 +569,10 @@ public class Orchestrator {
 		/** The id of the run, minted by {@link Orchestrator#nextRunId}; stamped on every record of it. */
 		private final Instant runId;
 
+		/** {@code replay.speed} and {@code replay.telemetry} at the start; the run keeps them to its end. */
+		private final int speed;
+		private final boolean telemetry;
+
 		/** Opened by {@link #finish} once the sink has drained - what a stop request waits on. */
 		private final CountDownLatch finished = new CountDownLatch(1);
 
@@ -548,8 +589,17 @@ public class Orchestrator {
 		private volatile BroadcastPhase phase = BroadcastPhase.RUNNING;
 		private volatile Instant finishedAt;
 
-		private Broadcast(Instant runId) {
+		/**
+		 * The latest event time among the timeline records the sink took. Written by the thread of the
+		 * run only, so the read and the write in {@link #advancePlayhead} need no lock.
+		 */
+		@Nullable
+		private volatile Instant playhead;
+
+		private Broadcast(Instant runId, int speed, boolean telemetry) {
 			this.runId = runId;
+			this.speed = speed;
+			this.telemetry = telemetry;
 		}
 
 		/**
@@ -586,8 +636,15 @@ public class Orchestrator {
 			return true;
 		}
 
+		private void advancePlayhead(Instant eventTime) {
+			Instant current = playhead;
+			if (current == null || eventTime.isAfter(current)) {
+				playhead = eventTime;
+			}
+		}
+
 		private BroadcastState snapshot() {
-			return new BroadcastState(phase, runId, finishedAt);
+			return new BroadcastState(phase, runId, finishedAt, playhead, speed, telemetry);
 		}
 	}
 }
