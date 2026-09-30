@@ -60,17 +60,6 @@ public record EnrichedRow(
 		segments3 = segments3 == null ? null : zeroForNull(segments3);
 	}
 
-	/** A row without the interval, the lap detail and the pit fields: all of them stay {@code null}. */
-	public EnrichedRow(long sessionKey, int driverNumber, Instant runId, long version, Instant eventTime,
-			@Nullable String code, @Nullable String fullName, @Nullable String teamName,
-			@Nullable String teamColour, @Nullable Integer position, @Nullable Integer positionDelta,
-			@Nullable String gapToLeader, @Nullable Integer lapNumber, @Nullable String lastLap,
-			@Nullable String tyre, @Nullable Integer tyreAge) {
-		this(sessionKey, driverNumber, runId, version, eventTime, code, fullName, teamName, teamColour,
-				position, positionDelta, gapToLeader, lapNumber, lastLap, tyre, tyreAge,
-				null, null, null, null, null, null, null, null, null, null, null, null);
-	}
-
 	private static List<Integer> zeroForNull(List<Integer> segments) {
 		return segments.stream().map(code -> Objects.requireNonNullElse(code, 0)).toList();
 	}

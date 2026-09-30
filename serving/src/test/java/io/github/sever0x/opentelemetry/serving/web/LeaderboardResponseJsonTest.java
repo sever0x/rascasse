@@ -20,9 +20,11 @@ class LeaderboardResponseJsonTest {
 		Instant run = Instant.parse("2026-09-06T09:00:00Z");
 		Instant eventTime = Instant.parse("2023-05-28T13:00:05.500Z");
 		EnrichedRow full = new EnrichedRow(9094, 44, run, 3, eventTime,
-				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 1, "+3.201", 12, "1:24.594", "MEDIUM", 8);
+				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 1, "+3.201", 12, "1:24.594", "MEDIUM", 8,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 		EnrichedRow rosterOnly = new EnrichedRow(9094, 1, run, 1, run,
-				"VER", "Max Verstappen", "Red Bull Racing", "#3671C6", null, null, null, null, null, null, null);
+				"VER", "Max Verstappen", "Red Bull Racing", "#3671C6", null, null, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 		LeaderboardResponse response = new LeaderboardResponse(BroadcastStatus.LIVE, List.of(full, rosterOnly));
 
 		String json = mapper.writeValueAsString(response);

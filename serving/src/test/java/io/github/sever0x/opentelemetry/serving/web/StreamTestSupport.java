@@ -45,7 +45,8 @@ final class StreamTestSupport {
 	static EnrichedRow row(long sessionKey, int driverNumber, Instant runId, long version, Integer position) {
 		return new EnrichedRow(sessionKey, driverNumber, runId, version, runId.plusSeconds(version),
 				"VER", "Max Verstappen", "Red Bull Racing", "3671C6", position, 0,
-				null, null, null, null, null);
+				null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 	}
 
 	static ServingProperties properties() {

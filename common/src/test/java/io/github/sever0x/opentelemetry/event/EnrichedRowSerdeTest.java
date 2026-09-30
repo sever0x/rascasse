@@ -24,7 +24,8 @@ class EnrichedRowSerdeTest {
 	@Test
 	void roundTripsAFullRow() {
 		EnrichedRow row = new EnrichedRow(9094, 44, RUN_ID, 3, EVENT_TIME,
-				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 1, "+3.201", 12, "1:24.594", "MEDIUM", 8);
+				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 1, "+3.201", 12, "1:24.594", "MEDIUM", 8,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 
 		String json = mapper.writeValueAsString(row);
 
@@ -34,7 +35,8 @@ class EnrichedRowSerdeTest {
 	@Test
 	void roundTripsARosterOnlyRow() {
 		EnrichedRow row = new EnrichedRow(9094, 44, RUN_ID, 1, EVENT_TIME,
-				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", null, null, null, null, null, null, null);
+				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", null, null, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 
 		String json = mapper.writeValueAsString(row);
 		EnrichedRow read = mapper.readValue(json, EnrichedRow.class);
@@ -100,12 +102,14 @@ class EnrichedRowSerdeTest {
 	@Test
 	void constructorRejectsANullRunIdOrEventTime() {
 		assertThatThrownBy(() -> new EnrichedRow(9094, 44, null, 1, EVENT_TIME,
-				null, null, null, null, null, null, null, null, null, null, null))
+				null, null, null, null, null, null, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null))
 				.isInstanceOf(NullPointerException.class)
 				.hasMessageContaining("runId");
 
 		assertThatThrownBy(() -> new EnrichedRow(9094, 44, RUN_ID, 1, null,
-				null, null, null, null, null, null, null, null, null, null, null))
+				null, null, null, null, null, null, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null))
 				.isInstanceOf(NullPointerException.class)
 				.hasMessageContaining("eventTime");
 	}

@@ -160,6 +160,48 @@ class ProcessorGoldenRaceTest extends AbstractTopologyTest {
 		assertThat(lastOnLap(rows, 35)).extracting(EnrichedRow::tyre, EnrichedRow::tyreAge).containsExactly("MEDIUM", 1);
 	}
 
+	@Test
+	void driverFortyFourOnLapThirtyFourShowsAllOfLapThirtyThree() {
+		// The fastest lap of the race comes out whole, on the record that opens the lap after it.
+		EnrichedRow row = rowsOf(44).stream()
+				.filter(candidate -> candidate.lapNumber() != null && candidate.lapNumber() == 34)
+				.findFirst().orElseThrow();
+
+		assertThat(row.lastLap()).isEqualTo("1:15.650");
+		assertThat(row).extracting(EnrichedRow::sector1, EnrichedRow::sector2, EnrichedRow::sector3)
+				.containsExactly("19.760", "35.647", "20.243");
+		assertThat(row).extracting(EnrichedRow::i1Speed, EnrichedRow::i2Speed, EnrichedRow::stSpeed)
+				.containsExactly(209, 193, 280);
+		assertThat(row.segments1()).containsExactly(2049, 2049, 2048, 2049, 2049, 2051);
+	}
+
+	@Test
+	void everySectorShownBelongsToTheLapBefore() {
+		List<JsonNode> laps = FixtureRace.read(SESSION_KEY, "laps");
+		int checked = 0;
+
+		for (EnrichedRow row : output) {
+			if (row.sector1() == null || row.lapNumber() == null) {
+				continue;
+			}
+			JsonNode previous = FixtureRace.lapOf(laps, row.driverNumber(), row.lapNumber() - 1).orElseThrow();
+			assertThat(row.sector1())
+					.describedAs("driver %d, lap %d", row.driverNumber(), row.lapNumber())
+					.isEqualTo(String.format(java.util.Locale.ROOT, "%.3f", previous.get("duration_sector_1").doubleValue()));
+			checked++;
+		}
+
+		assertThat(checked).isGreaterThan(1000);
+	}
+
+	@Test
+	void pitStopsOfTheFinishedRaceAddUpToThirtySeven() {
+		// One stop for every stint after the first: 37 in the race.
+		List<Integer> pitStops = finalRows().values().stream().map(EnrichedRow::pitStops).toList();
+		assertThat(pitStops).doesNotContainNull();
+		assertThat(pitStops.stream().mapToInt(Integer::intValue).sum()).isEqualTo(37);
+	}
+
 	private List<EnrichedRow> rowsOf(int driverNumber) {
 		return output.stream().filter(row -> row.driverNumber() == driverNumber).toList();
 	}

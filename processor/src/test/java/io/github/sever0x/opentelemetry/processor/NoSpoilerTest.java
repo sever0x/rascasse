@@ -54,4 +54,15 @@ class NoSpoilerTest {
 				.doesNotContain("points")
 				.doesNotContain("finishingPosition");
 	}
+
+	@Test
+	void enrichedRowHasNoBestLapField() {
+		// A best lap depends on laps that race control deletes, and the row's branch never reads race
+		// control. It comes from the session state; a field here would be a second, wrong source.
+		Set<String> fields = Arrays.stream(EnrichedRow.class.getRecordComponents())
+				.map(RecordComponent::getName)
+				.collect(Collectors.toSet());
+
+		assertThat(fields).doesNotContain("bestLap");
+	}
 }
