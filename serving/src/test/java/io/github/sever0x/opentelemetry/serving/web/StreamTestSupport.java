@@ -3,6 +3,7 @@ package io.github.sever0x.opentelemetry.serving.web;
 import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.event.FeedEvent;
 import io.github.sever0x.opentelemetry.event.FeedKind;
+import io.github.sever0x.opentelemetry.event.LapProgress;
 import io.github.sever0x.opentelemetry.event.ResultRow;
 import io.github.sever0x.opentelemetry.event.ResultStatus;
 import io.github.sever0x.opentelemetry.event.SessionPhase;
@@ -26,6 +27,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +75,12 @@ final class StreamTestSupport {
 	static FeedEvent feedEvent(long sessionKey, Instant runId, String id, Instant eventTime) {
 		return new FeedEvent(sessionKey, runId, id, eventTime, FeedKind.BLUE_FLAG, 12, List.of(20),
 				"WAVED BLUE FLAG FOR CAR 20 (MAG)", "BLUE", null, null, null, null, null);
+	}
+
+	/** Driver {@code driverNumber} on lap 33 with sector 1 open, or none when {@code sector1} is {@code null}. */
+	static LapProgress laps(long sessionKey, int driverNumber, Instant runId, long version, String sector1) {
+		return new LapProgress(sessionKey, driverNumber, runId, version, 33, Arrays.asList(sector1, null, null),
+				Arrays.asList(sector1 == null ? null : List.of(2049, 2051), null, null));
 	}
 
 	static ServingProperties properties() {
@@ -123,6 +131,7 @@ final class StreamTestSupport {
 		private final Map<Long, SessionResults> results = new HashMap<>();
 		private final Map<Long, List<FeedEvent>> feeds = new HashMap<>();
 		private final Map<Long, Instant> markers = new HashMap<>();
+		private final Map<Long, List<LapProgress>> laps = new HashMap<>();
 		private ApplyResult result = ApplyResult.APPLIED;
 		final AtomicInteger snapshotReads = new AtomicInteger();
 		final List<Integer> feedLimits = new ArrayList<>();
@@ -144,6 +153,7 @@ final class StreamTestSupport {
 			states.remove(sessionKey);
 			results.remove(sessionKey);
 			feeds.remove(sessionKey);
+			laps.remove(sessionKey);
 			markers.computeIfPresent(sessionKey, (key, marker) -> marker.plusMillis(1));
 		}
 
@@ -160,6 +170,16 @@ final class StreamTestSupport {
 		@Override
 		public ApplyResult applyFeedEvent(FeedEvent event) {
 			return result;
+		}
+
+		@Override
+		public ApplyResult applyLaps(LapProgress progress) {
+			return result;
+		}
+
+		@Override
+		public List<LapProgress> laps(long sessionKey) {
+			return laps.getOrDefault(sessionKey, List.of());
 		}
 
 		@Override
@@ -205,6 +225,11 @@ final class StreamTestSupport {
 		void holdsFeed(long sessionKey, List<FeedEvent> feed) {
 			feeds.put(sessionKey, List.copyOf(feed));
 			feed.forEach(event -> raiseMarker(sessionKey, event.runId()));
+		}
+
+		void holdsLaps(long sessionKey, List<LapProgress> held) {
+			laps.put(sessionKey, List.copyOf(held));
+			held.forEach(progress -> raiseMarker(sessionKey, progress.runId()));
 		}
 
 		/** The marker alone, as a reset or a record of a newer run leaves it. */
@@ -338,6 +363,10 @@ final class StreamTestSupport {
 
 		List<ResultsFrame> resultsFrames(SseEmitter emitter) {
 			return payloads(emitter, ResultsFrame.class);
+		}
+
+		List<LapsFrame> lapsFrames(SseEmitter emitter) {
+			return payloads(emitter, LapsFrame.class);
 		}
 
 		/** Every object this connection was sent, in order; keep-alive comments and retry lines left out. */

@@ -2,6 +2,7 @@ package io.github.sever0x.opentelemetry.serving.web;
 
 import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.event.FeedEvent;
+import io.github.sever0x.opentelemetry.event.LapProgress;
 import io.github.sever0x.opentelemetry.event.SessionResults;
 import io.github.sever0x.opentelemetry.event.SessionState;
 import io.github.sever0x.opentelemetry.serving.properties.ServingProperties;
@@ -186,6 +187,9 @@ public class LeaderboardStream {
 		});
 	}
 
+	public void onLapsApplied(LapProgress progress) {
+	}
+
 	/**
 	 * A newer run overwrote the session in the store, from whichever of the four listeners saw its
 	 * first record. Every buffer and backlog is dropped - they hold records of a run that no longer
@@ -351,7 +355,7 @@ public class LeaderboardStream {
 	private void sendSnapshotFrame(Subscriber subscriber, Snapshot snapshot, Reading reading) {
 		long seq = subscriber.nextSeq();
 		deliver(subscriber, SseEmitter.event().name("snapshot").data(new SnapshotFrame(seq, snapshot.runId(),
-				reading.status(), snapshot.rows(), snapshot.session(), snapshot.feed(), snapshot.results())));
+				reading.status(), snapshot.rows(), snapshot.session(), snapshot.feed(), snapshot.results(), List.of())));
 		if (reading.playhead() != null) {
 			sendStatusFrame(subscriber, reading);
 		}

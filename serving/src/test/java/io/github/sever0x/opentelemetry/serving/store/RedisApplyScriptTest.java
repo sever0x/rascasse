@@ -87,7 +87,8 @@ class RedisApplyScriptTest {
 
 	private static List<String> keys(long sessionKey) {
 		return List.of(hashKey(sessionKey), verKey(sessionKey), markerKey(sessionKey),
-				"lb:" + sessionKey + ":state", "lb:" + sessionKey + ":results", "lb:" + sessionKey + ":feed");
+				"lb:" + sessionKey + ":state", "lb:" + sessionKey + ":results", "lb:" + sessionKey + ":feed",
+				"lb:" + sessionKey + ":laps", "lb:" + sessionKey + ":laps:ver");
 	}
 
 	private static String hashKey(long sessionKey) {
@@ -273,11 +274,11 @@ class RedisApplyScriptTest {
 	}
 
 	/**
-	 * A caller that passes fewer than six keys would wipe only the data keys it named and leave the
+	 * A caller that passes fewer than eight keys would wipe only the data keys it named and leave the
 	 * rest of the old run beside the new one. The guard refuses the call outright instead.
 	 */
 	@Test
-	void aScriptCalledWithFewerThanSixKeysFailsAndWritesNothing() {
+	void aScriptCalledWithFewerThanEightKeysFailsAndWritesNothing() {
 		long session = nextSession();
 		apply(session, 1, 1000, 1, "{\"v\":1}");
 		applyState(session, 1000, 1, "{\"s\":1}");
@@ -285,7 +286,7 @@ class RedisApplyScriptTest {
 		assertThatThrownBy(() -> redisTemplate.execute(applyScript,
 				List.of(hashKey(session), verKey(session), markerKey(session)),
 				"1", "2000", "1", "{\"v\":2}", TTL_MILLIS))
-				.hasStackTraceContaining("six keys");
+				.hasStackTraceContaining("eight keys");
 
 		assertThat(redisTemplate.opsForValue().get(markerKey(session))).isEqualTo("1000");
 		assertThat(redisTemplate.opsForHash().get(hashKey(session), "1")).isEqualTo("{\"v\":1}");

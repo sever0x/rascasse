@@ -1,6 +1,7 @@
 package io.github.sever0x.opentelemetry.serving.store;
 
 import io.github.sever0x.opentelemetry.event.FeedEvent;
+import io.github.sever0x.opentelemetry.event.LapProgress;
 import io.github.sever0x.opentelemetry.event.SessionResults;
 import io.github.sever0x.opentelemetry.event.SessionState;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -71,6 +72,16 @@ public class RedisSessionStore implements SessionStore {
 				jsonMapper.writeValueAsString(event),
 				String.valueOf(FEED_CAP),
 				String.valueOf(SessionKeys.TTL.toMillis()));
+	}
+
+	@Override
+	public ApplyResult applyLaps(LapProgress progress) {
+		return ApplyResult.REFUSED;
+	}
+
+	@Override
+	public List<LapProgress> laps(long sessionKey) {
+		return List.of();
 	}
 
 	@Override

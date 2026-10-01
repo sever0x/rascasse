@@ -1,6 +1,7 @@
 package io.github.sever0x.opentelemetry.serving.web;
 
 import io.github.sever0x.opentelemetry.event.FeedEvent;
+import io.github.sever0x.opentelemetry.event.LapProgress;
 import io.github.sever0x.opentelemetry.event.SessionResults;
 import io.github.sever0x.opentelemetry.event.SessionState;
 import io.github.sever0x.opentelemetry.event.TrackFlag;
@@ -17,10 +18,12 @@ import static io.github.sever0x.opentelemetry.serving.web.StreamTestSupport.LATE
 import static io.github.sever0x.opentelemetry.serving.web.StreamTestSupport.RUN;
 import static io.github.sever0x.opentelemetry.serving.web.StreamTestSupport.SESSION;
 import static io.github.sever0x.opentelemetry.serving.web.StreamTestSupport.feedEvent;
+import static io.github.sever0x.opentelemetry.serving.web.StreamTestSupport.laps;
 import static io.github.sever0x.opentelemetry.serving.web.StreamTestSupport.results;
 import static io.github.sever0x.opentelemetry.serving.web.StreamTestSupport.row;
 import static io.github.sever0x.opentelemetry.serving.web.StreamTestSupport.state;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * The session state, the feed and the results travel the same fan-out as the rows: one snapshot
@@ -217,6 +220,7 @@ class SessionFramesTest extends AbstractStreamTest {
 		stream.onSessionApplied(state(SESSION, RUN, 1, TrackFlag.GREEN));
 		stream.onFeedApplied(feedEvent(SESSION, RUN, "a", EVENT_TIME));
 		stream.onResultsApplied(results(SESSION, RUN, 1));
+		stream.onLapsApplied(laps(SESSION, 44, RUN, 1, null));
 		stream.tick();
 
 		List<Long> seqs = transport.payloads(emitter).stream()
@@ -226,11 +230,81 @@ class SessionFramesTest extends AbstractStreamTest {
 					case SessionFrame session -> session.seq();
 					case FeedFrame feed -> feed.seq();
 					case ResultsFrame result -> result.seq();
+					case LapsFrame laps -> laps.seq();
 					case StatusFrame status -> status.seq();
 					default -> -1L;
 				})
 				.toList();
 
-		assertThat(seqs).containsExactly(0L, 1L, 2L, 3L, 4L);
+		assertThat(seqs).containsExactly(0L, 1L, 2L, 3L, 4L, 5L);
+	}
+
+	@Test
+	void snapshotCarriesTheLaps() {
+		LapProgress held = laps(SESSION, 44, RUN, 2, "19.760");
+		store.holdsLaps(SESSION, List.of(held));
+
+		SseEmitter emitter = stream.subscribe(SESSION);
+
+		assertThat(transport.snapshots(emitter)).singleElement().extracting(SnapshotFrame::laps).isEqualTo(List.of(held));
+	}
+
+	@Test
+	void lapsFrameSentOnlyWhenChanged() {
+		SseEmitter emitter = stream.subscribe(SESSION);
+		transport.clear();
+
+		stream.onLapsApplied(laps(SESSION, 44, RUN, 1, null));
+		stream.onLapsApplied(laps(SESSION, 44, RUN, 2, "19.760"));
+		stream.onLapsApplied(laps(SESSION, 1, RUN, 1, null));
+		stream.tick();
+
+		// One frame per tick, merged to one entry per driver: the newest version of each.
+		assertThat(transport.lapsFrames(emitter)).singleElement().satisfies(frame -> {
+			assertThat(frame.runId()).isEqualTo(RUN);
+			assertThat(frame.laps()).extracting(LapProgress::driverNumber, LapProgress::version)
+					.containsExactlyInAnyOrder(tuple(44, 2L), tuple(1, 1L));
+		});
+
+		// A quiet tick sends nothing, and neither does a version older than one already sent.
+		transport.clear();
+		stream.tick();
+		stream.onLapsApplied(laps(SESSION, 44, RUN, 1, null));
+		stream.tick();
+		assertThat(transport.lapsFrames(emitter)).isEmpty();
+
+		stream.onLapsApplied(laps(SESSION, 44, LATER_RUN, 1, null));
+		stream.tick();
+		assertThat(transport.lapsFrames(emitter)).singleElement().extracting(LapsFrame::runId).isEqualTo(LATER_RUN);
+	}
+
+	@Test
+	void lapsAppliedBeforeTheSnapshotFollowIt() {
+		LapProgress progress = laps(SESSION, 44, RUN, 3, "19.760");
+		hook.after = () -> {
+			stream.onLapsApplied(progress);
+			stream.tick();
+		};
+
+		SseEmitter emitter = stream.subscribe(SESSION);
+
+		assertThat(transport.payloads(emitter).get(0)).isInstanceOf(SnapshotFrame.class);
+		assertThat(transport.lapsFrames(emitter)).singleElement().extracting(LapsFrame::laps).isEqualTo(List.of(progress));
+	}
+
+	@Test
+	void newRunDropsTheLapsBufferedForTheOldOne() {
+		SseEmitter emitter = stream.subscribe(SESSION);
+		stream.onLapsApplied(laps(SESSION, 44, RUN, 5, "19.760"));
+		stream.onNewRun(SESSION);
+		transport.clear();
+
+		stream.tick();
+		assertThat(transport.lapsFrames(emitter)).isEmpty();
+
+		// The newest pair seen is forgotten with the run: version 1 of the next run goes out.
+		stream.onLapsApplied(laps(SESSION, 44, LATER_RUN, 1, null));
+		stream.tick();
+		assertThat(transport.lapsFrames(emitter)).hasSize(1);
 	}
 }

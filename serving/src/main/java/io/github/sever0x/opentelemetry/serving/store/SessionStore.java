@@ -1,6 +1,7 @@
 package io.github.sever0x.opentelemetry.serving.store;
 
 import io.github.sever0x.opentelemetry.event.FeedEvent;
+import io.github.sever0x.opentelemetry.event.LapProgress;
 import io.github.sever0x.opentelemetry.event.SessionResults;
 import io.github.sever0x.opentelemetry.event.SessionState;
 
@@ -31,6 +32,10 @@ public interface SessionStore {
 	 * answers {@code REFUSED} too.
 	 */
 	ApplyResult applyFeedEvent(FeedEvent event);
+
+	ApplyResult applyLaps(LapProgress progress);
+
+	List<LapProgress> laps(long sessionKey);
 
 	/** The latest {@code limit} events of the session, oldest first. */
 	List<FeedEvent> feedSnapshot(long sessionKey, int limit);

@@ -5,6 +5,7 @@ import io.github.sever0x.opentelemetry.event.BestLap;
 import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.event.FeedEvent;
 import io.github.sever0x.opentelemetry.event.FeedKind;
+import io.github.sever0x.opentelemetry.event.LapProgress;
 import io.github.sever0x.opentelemetry.event.ResultRow;
 import io.github.sever0x.opentelemetry.event.ResultStatus;
 import io.github.sever0x.opentelemetry.event.SessionPhase;
@@ -22,11 +23,13 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * The session store on a real Redis: the version rules of the state and the results, the feed's
@@ -85,6 +88,11 @@ class RedisSessionStoreTest {
 	private static EnrichedRow row(long sessionKey, Instant runId) {
 		return new EnrichedRow(sessionKey, 1, runId, 1, EVENT_TIME, "VER", null, null, null, 1, 0, null,
 				null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+	}
+
+	private static LapProgress laps(long sessionKey, int driverNumber, Instant runId, long version, String sector1) {
+		return new LapProgress(sessionKey, driverNumber, runId, version, 33, Arrays.asList(sector1, null, null),
+				Arrays.asList(sector1 == null ? null : List.of(2049, 2051), null, null));
 	}
 
 	@Test
@@ -177,16 +185,17 @@ class RedisSessionStoreTest {
 	}
 
 	@Test
-	void resetClearsAllFiveDataKeysAndRaisesTheMarker() {
+	void resetClearsAllSevenDataKeysAndRaisesTheMarker() {
 		long session = nextSession();
 		leaderboardStore.apply(row(session, RUN_A));
 		sessionStore.applyState(state(session, RUN_A, 1, TrackFlag.GREEN));
 		sessionStore.applyResults(results(session, RUN_A, 1, 25));
 		sessionStore.applyFeedEvent(feedEvent(session, RUN_A, "a", EVENT_TIME));
+		sessionStore.applyLaps(laps(session, 44, RUN_A, 1, "19.760"));
 
 		leaderboardStore.resetSession(session);
 
-		for (String suffix : List.of("", ":ver", ":state", ":results", ":feed")) {
+		for (String suffix : List.of("", ":ver", ":state", ":results", ":feed", ":laps", ":laps:ver")) {
 			assertThat(redisTemplate.hasKey("lb:" + session + suffix)).as("lb:%d%s", session, suffix).isFalse();
 		}
 		assertThat(redisTemplate.opsForValue().get("lb:" + session + ":run"))
@@ -195,15 +204,16 @@ class RedisSessionStoreTest {
 	}
 
 	@Test
-	void allSixKeysGetATtlOfAboutADay() {
+	void allEightKeysGetATtlOfAboutADay() {
 		long session = nextSession();
 		leaderboardStore.apply(row(session, RUN_A));
 		sessionStore.applyState(state(session, RUN_A, 1, TrackFlag.GREEN));
 		sessionStore.applyResults(results(session, RUN_A, 1, 25));
 		sessionStore.applyFeedEvent(feedEvent(session, RUN_A, "a", EVENT_TIME));
+		sessionStore.applyLaps(laps(session, 44, RUN_A, 1, "19.760"));
 
 		long aDayInSeconds = Duration.ofHours(24).toSeconds();
-		for (String suffix : List.of("", ":ver", ":run", ":state", ":results", ":feed")) {
+		for (String suffix : List.of("", ":ver", ":run", ":state", ":results", ":feed", ":laps", ":laps:ver")) {
 			assertThat(redisTemplate.getExpire("lb:" + session + suffix)).as("lb:%d%s", session, suffix)
 					.isBetween(aDayInSeconds - 60, aDayInSeconds);
 		}
@@ -267,6 +277,44 @@ class RedisSessionStoreTest {
 		assertThat(sessionStore.applyFeedEvent(feedEvent(session, RUN_A, "b", EVENT_TIME))).isEqualTo(ApplyResult.REFUSED);
 		assertThat(sessionStore.results(session)).isEmpty();
 		assertThat(sessionStore.feedSnapshot(session, 100)).isEmpty();
+	}
+
+	@Test
+	void lapsKeyFollowsTheSameMarker() {
+		long session = nextSession();
+		assertThat(sessionStore.applyLaps(laps(session, 44, RUN_A, 1, null))).isEqualTo(ApplyResult.NEW_RUN);
+		assertThat(sessionStore.applyLaps(laps(session, 1, RUN_A, 1, null))).isEqualTo(ApplyResult.APPLIED);
+		assertThat(sessionStore.applyLaps(laps(session, 44, RUN_A, 2, "19.760"))).isEqualTo(ApplyResult.APPLIED);
+		assertThat(sessionStore.applyLaps(laps(session, 44, RUN_A, 1, null))).isEqualTo(ApplyResult.REFUSED);
+		assertThat(sessionStore.applyLaps(laps(session, 44, RUN_A, 2, "19.760"))).isEqualTo(ApplyResult.REFUSED);
+		assertThat(sessionStore.laps(session)).extracting(LapProgress::driverNumber, LapProgress::version)
+				.containsExactlyInAnyOrder(tuple(44, 2L), tuple(1, 1L));
+
+		// A row of a newer run wipes the laps with everything else the older run left.
+		assertThat(leaderboardStore.apply(row(session, RUN_B))).isEqualTo(ApplyResult.NEW_RUN);
+		assertThat(sessionStore.laps(session)).isEmpty();
+		assertThat(redisTemplate.hasKey("lb:" + session + ":laps:ver")).isFalse();
+		assertThat(sessionStore.applyLaps(laps(session, 44, RUN_A, 3, "19.760"))).isEqualTo(ApplyResult.REFUSED);
+		assertThat(sessionStore.laps(session)).isEmpty();
+
+		// A reset wipes them too and refuses the run it reset.
+		assertThat(sessionStore.applyLaps(laps(session, 44, RUN_B, 1, null))).isEqualTo(ApplyResult.APPLIED);
+		leaderboardStore.resetSession(session);
+		assertThat(sessionStore.laps(session)).isEmpty();
+		assertThat(sessionStore.applyLaps(laps(session, 44, RUN_B, 2, "19.760"))).isEqualTo(ApplyResult.REFUSED);
+	}
+
+	@Test
+	void firstLapsOfANewRunWipeTheRowsAndStateOfTheOldOne() {
+		long session = nextSession();
+		leaderboardStore.apply(row(session, RUN_A));
+		sessionStore.applyState(state(session, RUN_A, 1, TrackFlag.GREEN));
+
+		assertThat(sessionStore.applyLaps(laps(session, 44, RUN_B, 1, null))).isEqualTo(ApplyResult.NEW_RUN);
+
+		assertThat(leaderboardStore.snapshot(session)).isEmpty();
+		assertThat(sessionStore.state(session)).isEmpty();
+		assertThat(sessionStore.laps(session)).singleElement().extracting(LapProgress::runId).isEqualTo(RUN_B);
 	}
 
 	@Test
