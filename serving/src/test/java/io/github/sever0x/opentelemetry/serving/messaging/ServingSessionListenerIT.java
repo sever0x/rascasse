@@ -62,7 +62,7 @@ class ServingSessionListenerIT {
 		when(sessionStore.applyResults(any())).thenReturn(ApplyResult.APPLIED);
 		when(sessionStore.applyLaps(any())).thenReturn(ApplyResult.APPLIED);
 		SessionState state = new SessionState(9094, RUN, 3, EVENT_TIME, SessionPhase.STARTED, null, null, null, null,
-				TrackFlag.YELLOW, List.of(4), true, null, null, List.of(), Map.of());
+				TrackFlag.YELLOW, List.of(4), true, null, null, List.of(), Map.of(), null);
 		FeedEvent event = new FeedEvent(9094, RUN, "3f2a", EVENT_TIME, FeedKind.BLUE_FLAG, 12, List.of(20),
 				"WAVED BLUE FLAG FOR CAR 20 (MAG)", "BLUE", null, null, null, null, null);
 		SessionResults results = new SessionResults(9094, RUN, 1, EVENT_TIME,

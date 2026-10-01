@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,9 +17,21 @@ class StreamTypeReleaseTest {
 			StreamType.SESSION_RESULT, StreamType.STARTING_GRID,
 			StreamType.CHAMPIONSHIP_DRIVERS, StreamType.CHAMPIONSHIP_TEAMS);
 
+	private static final Set<StreamType> BEFORE_TIMELINE = EnumSet.of(
+			StreamType.DRIVERS, StreamType.CHAMPIONSHIP_DRIVERS_BEFORE, StreamType.CHAMPIONSHIP_TEAMS_BEFORE);
+
 	@Test
 	void driversIsBeforeTimeline() {
 		assertThat(StreamType.DRIVERS.release()).isEqualTo(Release.BEFORE_TIMELINE);
+	}
+
+	@Test
+	void standingsBeforeTheSessionAreStaticSessionKeyedAndBeforeTimeline() {
+		assertThat(List.of(StreamType.CHAMPIONSHIP_DRIVERS_BEFORE, StreamType.CHAMPIONSHIP_TEAMS_BEFORE)).allSatisfy(type -> {
+			assertThat(type.role()).as(type.id()).isEqualTo(StreamType.Role.STATIC);
+			assertThat(type.release()).as(type.id()).isEqualTo(Release.BEFORE_TIMELINE);
+			assertThat(type.partitionKey()).as(type.id()).isEqualTo(StreamType.PartKey.SESSION);
+		});
 	}
 
 	@Test
@@ -33,10 +46,10 @@ class StreamTypeReleaseTest {
 
 	@Test
 	void everyOtherStreamIsTimeline() {
-		assertThat(StreamType.values()).hasSize(16);
+		assertThat(StreamType.values()).hasSize(18);
 
 		Arrays.stream(StreamType.values())
-				.filter(type -> type != StreamType.DRIVERS && !AFTER_TIMELINE.contains(type))
+				.filter(type -> !BEFORE_TIMELINE.contains(type) && !AFTER_TIMELINE.contains(type))
 				.forEach(type -> {
 					assertThat(type.role()).as(type.id()).isNotEqualTo(StreamType.Role.STATIC);
 					assertThat(type.release()).as(type.id()).isEqualTo(Release.TIMELINE);

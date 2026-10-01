@@ -143,6 +143,12 @@ h1 {
 	color: #12121a;
 }
 
+.badge-dnf,
+.badge-dns,
+.badge-dsq {
+	background: #8a2b33;
+}
+
 .badge-black-white {
 	background: linear-gradient(135deg, #f2f2f2 50%, #12121a 50%);
 	color: #e2707a;
@@ -332,4 +338,18 @@ h1 {
 
 .radio-clips li.on-air {
 	background: #24243a;
+}
+
+.results-panel {
+	padding: 0 0.8rem;
+}
+
+.results-table {
+	min-width: 0;
+}
+
+.results-table caption {
+	text-align: left;
+	font-weight: 600;
+	padding: 0.4rem 0;
 }

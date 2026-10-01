@@ -41,6 +41,15 @@ class KafkaTopicsConfigTest {
 		});
 	}
 
+	@Test
+	void bothNewTopicsAreDeclaredWithOnePartition() {
+		runner.run(context -> assertThat(context.getBean(DeclaredTopics.class).declared())
+				.filteredOn(topic -> topic.name().equals("championship_drivers_before.raw")
+						|| topic.name().equals("championship_teams_before.raw"))
+				.hasSize(2)
+				.allSatisfy(topic -> assertThat(topic.numPartitions()).isEqualTo(1)));
+	}
+
 	/** Exposes what {@link KafkaAdmin} collects from the context: every {@code NewTopic} and {@code NewTopics} bean. */
 	static final class DeclaredTopics extends KafkaAdmin {
 

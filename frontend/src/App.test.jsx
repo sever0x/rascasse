@@ -29,8 +29,6 @@ function live(overrides = {}) {
 	};
 }
 
-const blockOf = heading => screen.getByRole('heading', {name: heading}).closest('.dashboard-block');
-
 const blockById = id => document.querySelector(`[data-block="${id}"]`);
 
 const RUN = '2023-05-28T12:00:00.000Z';
@@ -85,14 +83,34 @@ describe('App', () => {
 		expect(within(tower).queryByText('VER')).not.toBeNull();
 	});
 
-	it('resultsBlockIsAPlaceholderWithItsTitle', () => {
+	it('resultsBlockIsEmptyUntilResultsOrStandingsArrive', () => {
 		useLiveSession.mockReturnValue(live());
 
 		render(<App/>);
 
-		expect(screen.queryByRole('heading', {name: 'Results'})).not.toBeNull();
-		expect(blockOf('Results')).not.toBeNull();
+		expect(blockById('results')).not.toBeNull();
+		expect(blockById('results').textContent).toBe('');
 		expect(screen.queryByRole('button', {name: 'Reset layout'})).not.toBeNull();
+	});
+
+	it('resultsBlockShowsTheResultsPanel', () => {
+		useLiveSession.mockReturnValue(live({
+			status: 'finished',
+			rows: [{driverNumber: 1, code: 'VER', fullName: 'Max Verstappen', position: 1}],
+			results: {
+				sessionKey: 9094, runId: RUN, version: 50, eventTime: '2023-05-28T14:57:10.585Z',
+				classification: [{position: 1, driverNumber: 1, laps: 78, time: '1:48:51.980', gap: null, points: 25, status: 'CLASSIFIED'}],
+				grid: [],
+				drivers: [{driverNumber: 1, position: 1, positionStart: 1, points: 144, pointsStart: 119}],
+				teams: []
+			}
+		}));
+
+		render(<App/>);
+
+		const results = blockById('results');
+		expect(within(results).queryByRole('table', {name: 'Classification'})).not.toBeNull();
+		expect(within(results).queryByText('144')).not.toBeNull();
 	});
 
 	it('everyBlockRendersItsOwnComponent', () => {

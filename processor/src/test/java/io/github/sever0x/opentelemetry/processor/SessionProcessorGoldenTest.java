@@ -266,7 +266,8 @@ class SessionProcessorGoldenTest {
 	private static SessionState contract(SessionState state) {
 		return new SessionState(state.sessionKey(), state.runId(), 0, Instant.EPOCH, state.phase(), state.qualifyingPart(),
 				state.partClock(), state.knockoutFrom(), state.eliminatedFrom(), state.trackFlag(), state.yellowSectors(),
-				state.drsEnabled(), state.weather(), state.sessionBest(), state.sessionBestSectors(), new TreeMap<>(state.drivers()));
+				state.drsEnabled(), state.weather(), state.sessionBest(), state.sessionBestSectors(), new TreeMap<>(state.drivers()),
+				state.standingsBefore());
 	}
 
 	private static String lapText(double seconds) {

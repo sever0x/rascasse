@@ -41,6 +41,20 @@ class SessionStateSerdeTest {
 	}
 
 	@Test
+	void roundTripsTheStandingsBefore() {
+		SessionState minimal = minimalState();
+		SessionState state = new SessionState(minimal.sessionKey(), minimal.runId(), 30, minimal.eventTime(), minimal.phase(),
+				null, null, null, null, minimal.trackFlag(), List.of(), null, null, null, List.of(), Map.of(),
+				new StandingsBefore(List.of(new StandingsBefore.Driver(1, 1, 119.0), new StandingsBefore.Driver(11, 2, 105.0)),
+						List.of(new StandingsBefore.Team("Red Bull Racing", 1, 224.0))));
+
+		SessionState read = MAPPER.readValue(MAPPER.writeValueAsString(state), SessionState.class);
+
+		assertThat(read).isEqualTo(state);
+		ContractJson.assertMatchesGolden(state, "session-state-standings-before.json");
+	}
+
+	@Test
 	void partClockIsNullOutsideQualifying() {
 		SessionState read = MAPPER.readValue(ContractJson.golden("session-state-minimal.json"), SessionState.class);
 
@@ -54,12 +68,12 @@ class SessionStateSerdeTest {
 	@Test
 	void constructorRejectsANullRunIdOrEventTime() {
 		assertThatThrownBy(() -> new SessionState(9094, null, 1, Instant.EPOCH, SessionPhase.NOT_STARTED,
-				null, null, null, null, TrackFlag.GREEN, List.of(), null, null, null, List.of(), Map.of()))
+				null, null, null, null, TrackFlag.GREEN, List.of(), null, null, null, List.of(), Map.of(), null))
 				.isInstanceOf(NullPointerException.class)
 				.hasMessageContaining("runId");
 
 		assertThatThrownBy(() -> new SessionState(9094, RUN_ID, 1, null, SessionPhase.NOT_STARTED,
-				null, null, null, null, TrackFlag.GREEN, List.of(), null, null, null, List.of(), Map.of()))
+				null, null, null, null, TrackFlag.GREEN, List.of(), null, null, null, List.of(), Map.of(), null))
 				.isInstanceOf(NullPointerException.class)
 				.hasMessageContaining("eventTime");
 	}
@@ -100,12 +114,13 @@ class SessionStateSerdeTest {
 				lap,
 				List.of(new BestSector(1, 11, "19.802"), new BestSector(2, 11, "34.316"),
 						new BestSector(3, 11, "19.732")),
-				Map.of(11, facts));
+				Map.of(11, facts),
+				null);
 	}
 
 	private static SessionState minimalState() {
 		return new SessionState(9094, RUN_ID, 1, Instant.parse("2023-05-28T12:01:06.820Z"),
 				SessionPhase.NOT_STARTED, null, null, null, null, TrackFlag.GREEN, List.of(),
-				null, null, null, List.of(), Map.of());
+				null, null, null, List.of(), Map.of(), null);
 	}
 }

@@ -70,7 +70,7 @@ class RedisSessionStoreTest {
 	private static SessionState state(long sessionKey, Instant runId, long version, TrackFlag flag) {
 		return new SessionState(sessionKey, runId, version, EVENT_TIME, SessionPhase.STARTED,
 				null, null, null, null, flag, List.of(), null, null,
-				new BestLap(44, 33, "1:15.650"), List.of(), Map.of());
+				new BestLap(44, 33, "1:15.650"), List.of(), Map.of(), null);
 	}
 
 	private static SessionResults results(long sessionKey, Instant runId, long version, double points) {

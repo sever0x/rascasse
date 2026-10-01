@@ -1,0 +1,27 @@
+{
+  "sessionKey": 9094,
+  "runId": "2026-09-11T10:00:00.123Z",
+  "version": 30,
+  "eventTime": "2023-05-28T12:01:06.820Z",
+  "phase": "NOT_STARTED",
+  "qualifyingPart": null,
+  "partClock": null,
+  "knockoutFrom": null,
+  "eliminatedFrom": null,
+  "trackFlag": "GREEN",
+  "yellowSectors": [],
+  "drsEnabled": null,
+  "weather": null,
+  "sessionBest": null,
+  "sessionBestSectors": [],
+  "drivers": {},
+  "standingsBefore": {
+    "drivers": [
+      { "driverNumber": 1, "position": 1, "points": 119.0 },
+      { "driverNumber": 11, "position": 2, "points": 105.0 }
+    ],
+    "teams": [
+      { "teamName": "Red Bull Racing", "position": 1, "points": 224.0 }
+    ]
+  }
+}

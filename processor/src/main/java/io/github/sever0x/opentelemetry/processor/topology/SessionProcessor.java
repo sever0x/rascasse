@@ -25,7 +25,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Folds {@code race_control}, {@code weather} and {@code session-laps} into the {@code session-state}
+ * Folds {@code race_control}, {@code weather}, {@code session-laps} and the standings before the session
+ * ({@code championship_drivers_before}, {@code championship_teams_before}) into the {@code session-state}
  * store and forwards the session's {@link SessionState} under the session key, at most one per record
  * read.
  *
@@ -94,6 +95,7 @@ public class SessionProcessor implements Processor<String, RawEvent, String, Ses
 			case "race_control" -> applyControl(session, event);
 			case "weather" -> applyWeather(session, event);
 			case "laps" -> applyLap(session, event);
+			case "championship_drivers_before", "championship_teams_before" -> applyStandingBefore(session, event);
 			default -> {
 				LOG.warn("{} is not read by the session, dropped", event.type());
 				yield session;
@@ -135,6 +137,16 @@ public class SessionProcessor implements Processor<String, RawEvent, String, Ses
 			return session;
 		}
 		return session.folded(factsOf(session).onWeather(event.payload()), event.eventTime()).withWeatherAt(event.eventTime());
+	}
+
+	/** A record of the standings before the session: no watermark, since a held entry is never replaced. */
+	private SessionStoreValue applyStandingBefore(SessionStoreValue session, RawEvent event) {
+		SessionFacts facts = factsOf(session).onStandingBefore(event.type(), event.payload());
+		if (facts == null) {
+			LOG.warn("{} record for session {} lacks a field this build can read, dropped", event.type(), event.sessionKey());
+			return session;
+		}
+		return session.folded(facts, event.eventTime());
 	}
 
 	/** A lap record: the watermark is the driver's own lap number, which {@link LapHistory#onLap} holds. */

@@ -6,15 +6,11 @@ import DashboardLayout from './DashboardLayout.jsx';
 import SessionHeader from './SessionHeader.jsx';
 import FeedPanel from './FeedPanel.jsx';
 import RadioPanel from './RadioPanel.jsx';
+import ResultsPanel from './ResultsPanel.jsx';
 import {BLOCK_IDS} from './blocks.js';
 import {useLiveSession} from './useLiveSession.js';
 import {useBroadcastClock} from './useBroadcastClock.js';
 import {STATUS_LABEL} from './statusLabels.js';
-
-/** A block that has no content yet: its title only. */
-function Placeholder({title}) {
-	return <h2>{title}</h2>;
-}
 
 function inBlock(id, content) {
 	return [id, <section data-block={id}>{content}</section>];
@@ -52,7 +48,7 @@ export default function App() {
 		)),
 		inBlock(BLOCK_IDS.RACE_CONTROL_FEED, <FeedPanel feed={live.feed} rows={live.rows}/>),
 		inBlock(BLOCK_IDS.TEAM_RADIO, <RadioPanel key={sessionKey} feed={live.feed} rows={live.rows}/>),
-		inBlock(BLOCK_IDS.RESULTS, <Placeholder title="Results"/>)
+		inBlock(BLOCK_IDS.RESULTS, <ResultsPanel results={live.results} session={live.session} rows={live.rows}/>)
 	]);
 
 	return (
