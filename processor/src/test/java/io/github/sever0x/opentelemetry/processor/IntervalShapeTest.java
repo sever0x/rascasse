@@ -23,7 +23,17 @@ class IntervalShapeTest extends AbstractTopologyTest {
 
 		EnrichedRow row = leaderboard.readValue();
 		assertThat(row.interval()).isEqualTo("+1.234");
-		assertThat(row.gapToLeader()).isEqualTo("+27.9");
+		assertThat(row.gapToLeader()).isEqualTo("+27.900");
+	}
+
+	@Test
+	void numberIsRoundedToThreeDecimals() {
+		// OpenF1 sends doubles such as 77.02199999999999; the row shows the timing screen's three decimals.
+		intervals.pipeInput("44", RawEvents.intervalsWithInterval(SESSION_KEY, RUN, 44, RUN.plusSeconds(1), 77.02199999999999, 0.30000000000000004));
+
+		EnrichedRow row = leaderboard.readValue();
+		assertThat(row.gapToLeader()).isEqualTo("+77.022");
+		assertThat(row.interval()).isEqualTo("+0.300");
 	}
 
 	@Test
@@ -50,6 +60,6 @@ class IntervalShapeTest extends AbstractTopologyTest {
 		// is cleared rather than kept.
 		assertThat(leaderboard.readValuesToList())
 				.extracting(EnrichedRow::interval)
-				.containsExactly(null, "+1.2", null);
+				.containsExactly(null, "+1.200", null);
 	}
 }

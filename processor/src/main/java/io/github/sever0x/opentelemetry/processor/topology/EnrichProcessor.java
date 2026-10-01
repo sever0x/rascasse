@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -244,7 +245,8 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 	 * a race.
 	 *
 	 * <p>A numeric zero is the leader's gap to itself, which reads as a mistake on screen, so the row
-	 * carries nothing for it.
+	 * carries nothing for it. A number is printed with three decimals, as on the timing screen: OpenF1
+	 * sends doubles such as 77.02199999999999.
 	 */
 	@Nullable
 	private static String gapText(JsonNode payload, String field) {
@@ -257,7 +259,7 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 			if (gap == null || gap == 0) {
 				return null;
 			}
-			return "+" + value.asString();
+			return String.format(Locale.ROOT, "+%.3f", gap);
 		}
 		return Payloads.stringField(payload, field);
 	}
