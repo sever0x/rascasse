@@ -9,6 +9,7 @@ import io.github.sever0x.opentelemetry.processor.serde.ProcessorSerdes;
 import io.github.sever0x.opentelemetry.processor.state.DriverState;
 import io.github.sever0x.opentelemetry.processor.topology.EnrichProcessor;
 import io.github.sever0x.opentelemetry.processor.topology.LeaderboardTopology;
+import io.github.sever0x.opentelemetry.processor.topology.RawSources;
 import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.streams.StreamsBuilder;
 import org.apache.kafka.streams.StreamsConfig;
@@ -36,7 +37,7 @@ abstract class AbstractTopologyTest {
 	@BeforeEach
 	void setUpTopology() {
 		StreamsBuilder builder = new StreamsBuilder();
-		LeaderboardTopology.define(builder, new ProcessorProperties());
+		LeaderboardTopology.define(builder, new RawSources(builder), new ProcessorProperties());
 
 		Properties properties = new Properties();
 		properties.put(StreamsConfig.APPLICATION_ID_CONFIG, "processor-test");

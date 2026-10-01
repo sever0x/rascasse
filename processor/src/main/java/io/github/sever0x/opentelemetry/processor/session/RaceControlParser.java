@@ -33,7 +33,11 @@ public final class RaceControlParser {
 	private RaceControlParser() {
 	}
 
-	public static ParsedControl parse(JsonNode record) {
+	/** What {@code record} says; a missing record, like text with no pattern, is {@link FeedKind#OTHER}. */
+	public static ParsedControl parse(@Nullable JsonNode record) {
+		if (record == null) {
+			return ParsedControl.other(List.of(), null, "");
+		}
 		String message = text(record, "message");
 		try {
 			return read(record, message);

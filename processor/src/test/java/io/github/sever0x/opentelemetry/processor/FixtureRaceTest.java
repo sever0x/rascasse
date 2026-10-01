@@ -7,7 +7,11 @@ import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -45,5 +49,40 @@ class FixtureRaceTest {
 					.describedAs("driver %d, stint %d", stint.driverNumber(), stint.payload().get("stint_number").asInt())
 					.isEqualTo(OffsetDateTime.parse(lap.get("date_start").asString()).toInstant());
 		}
+	}
+
+	@Test
+	void includesRaceControlWeatherOvertakesAndTeamRadioInEventTimeOrder() {
+		Set<StreamType> streams = EnumSet.of(StreamType.DRIVERS, StreamType.POSITION, StreamType.LAPS, StreamType.STINTS,
+				StreamType.RACE_CONTROL, StreamType.WEATHER, StreamType.OVERTAKES, StreamType.TEAM_RADIO);
+		List<RawEvent> events = FixtureRace.events(RACE, RUN, SESSION_START, streams);
+
+		Map<String, Long> counts = events.stream().collect(Collectors.groupingBy(RawEvent::type, Collectors.counting()));
+		assertThat(counts).containsEntry("race_control", 244L)
+				.containsEntry("weather", 176L)
+				.containsEntry("overtakes", 146L)
+				.containsEntry("team_radio", 195L)
+				.containsEntry("drivers", 20L)
+				.containsEntry("stints", 57L);
+
+		List<RawEvent> timeline = events.subList(20, events.size());
+		assertThat(events.subList(0, 20)).extracting(RawEvent::type).containsOnly("drivers");
+		assertThat(timeline).extracting(RawEvent::eventTime).isSorted();
+
+		// Each record keeps its own time: the first team radio clip of the race, 12:11:31.535.
+		RawEvent radio = timeline.stream().filter(event -> event.type().equals("team_radio")).findFirst().orElseThrow();
+		assertThat(radio.eventTime()).isEqualTo(Instant.parse("2023-05-28T12:11:31.535Z"));
+		assertThat(radio.driverNumber()).isEqualTo(18);
+	}
+
+	@Test
+	void afterTimelineStampsTheResultsWithTheLastMomentOfTheTimeline() {
+		Instant end = Instant.parse("2023-05-28T14:57:10.585Z");
+		List<RawEvent> after = FixtureRace.afterTimeline(RACE, RUN, end);
+
+		assertThat(after).extracting(RawEvent::type)
+				.containsOnly("session_result", "championship_drivers", "championship_teams");
+		assertThat(after).hasSize(20 + 20 + 10);
+		assertThat(after).extracting(RawEvent::eventTime).containsOnly(end);
 	}
 }
