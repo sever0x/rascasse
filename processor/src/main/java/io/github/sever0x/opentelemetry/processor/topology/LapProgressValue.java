@@ -22,8 +22,21 @@ public record LapProgressValue(
 		int sentOpened
 ) {
 
-	/** The run a session is on. */
+	/** The run a session is on, or a driver of that run before any lap of theirs. */
 	public static LapProgressValue run(Instant runId) {
 		return new LapProgressValue(runId, 0, null, null, 0, 0);
+	}
+
+	/** This driver on {@code next}, started at {@code start}; what was sent stays as it was. */
+	public LapProgressValue withLap(HeldLap next, @Nullable Instant start) {
+		return new LapProgressValue(runId, version, next, start, sentLap, sentOpened);
+	}
+
+	/** This driver once the open lap went out with {@code opened} sectors open: one version higher. */
+	public LapProgressValue sent(int opened) {
+		if (lap == null) {
+			throw new IllegalStateException("No lap to send");
+		}
+		return new LapProgressValue(runId, version + 1, lap, dateStart, lap.number(), opened);
 	}
 }

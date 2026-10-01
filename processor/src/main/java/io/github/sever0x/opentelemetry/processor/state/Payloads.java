@@ -5,6 +5,8 @@ import io.github.sever0x.opentelemetry.event.RawEvent;
 import jakarta.annotation.Nullable;
 import tools.jackson.databind.JsonNode;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -69,6 +71,20 @@ public final class Payloads {
 		}
 		try {
 			return value.asString();
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** The field as an instant, read from OpenF1's ISO offset date-time, or {@code null}. */
+	@Nullable
+	public static Instant instantField(JsonNode payload, String field) {
+		String text = stringField(payload, field);
+		if (text == null) {
+			return null;
+		}
+		try {
+			return OffsetDateTime.parse(text).toInstant();
 		} catch (RuntimeException e) {
 			return null;
 		}
