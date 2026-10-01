@@ -1,6 +1,7 @@
 package io.github.sever0x.opentelemetry.processor;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
+import io.github.sever0x.opentelemetry.event.Topics;
 import io.github.sever0x.opentelemetry.processor.properties.ProcessorProperties;
 import io.github.sever0x.opentelemetry.processor.topology.LeaderboardTopology;
 import io.github.sever0x.opentelemetry.processor.topology.RawSources;
@@ -31,8 +32,9 @@ class SessionTopologyInputsTest {
 
 	@Test
 	void readsRaceControlWeatherAndSessionLaps() {
+		// broadcast.clock reaches lap-progress, which shares session-laps, and with it this subtopology.
 		assertThat(externalSources(subtopologyWithStore(SessionProcessor.STORE_NAME)))
-				.containsExactlyInAnyOrder("race_control.raw", "weather.raw");
+				.containsExactlyInAnyOrder("race_control.raw", "weather.raw", Topics.BROADCAST_CLOCK);
 		assertThat(sources(subtopologyWithStore(SessionProcessor.STORE_NAME)))
 				.anyMatch(topic -> topic.endsWith("session-laps-repartition"));
 	}

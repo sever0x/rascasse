@@ -11,7 +11,7 @@ import org.springframework.kafka.config.TopicBuilder;
  * consumer - the first produce to an undeclared topic still creates it, with the broker's defaults -
  * so every topic is declared here rather than left to that default.
  *
- * <p>The three session topics have one partition, like the session-keyed {@code *.raw} topics: few
+ * <p>The four session topics have one partition, like the session-keyed {@code *.raw} topics: few
  * sessions are on air at once, and one partition keeps the order within a session.
  */
 @Configuration
@@ -44,6 +44,11 @@ public class ProcessorTopicsConfig {
 	@Bean
 	public NewTopic sessionResultsTopic() {
 		return sessionTopic(Topics.SESSION_RESULTS);
+	}
+
+	@Bean
+	public NewTopic sessionLapsTopic() {
+		return sessionTopic(Topics.SESSION_LAPS);
 	}
 
 	private static NewTopic sessionTopic(String name) {

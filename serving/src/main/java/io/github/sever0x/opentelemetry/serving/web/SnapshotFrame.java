@@ -2,6 +2,7 @@ package io.github.sever0x.opentelemetry.serving.web;
 
 import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.event.FeedEvent;
+import io.github.sever0x.opentelemetry.event.LapProgress;
 import io.github.sever0x.opentelemetry.event.SessionResults;
 import io.github.sever0x.opentelemetry.event.SessionState;
 import jakarta.annotation.Nullable;
@@ -19,5 +20,5 @@ import java.util.List;
  * oldest first; {@code session} and {@code results} are {@code null} until the processor sent one.
  */
 public record SnapshotFrame(long seq, @Nullable Instant runId, BroadcastStatus status, List<EnrichedRow> rows,
-		@Nullable SessionState session, List<FeedEvent> feed, @Nullable SessionResults results) {
+		@Nullable SessionState session, List<FeedEvent> feed, @Nullable SessionResults results, List<LapProgress> laps) {
 }

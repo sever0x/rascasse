@@ -2,6 +2,7 @@ package io.github.sever0x.opentelemetry.serving.web;
 
 import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.event.FeedEvent;
+import io.github.sever0x.opentelemetry.event.LapProgress;
 import io.github.sever0x.opentelemetry.event.SessionResults;
 import io.github.sever0x.opentelemetry.event.SessionState;
 import io.github.sever0x.opentelemetry.serving.properties.ServingProperties;
@@ -21,6 +22,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +35,7 @@ import java.util.function.Consumer;
 /**
  * Fans one session out to every open SSE connection: a full snapshot when a viewer connects, the
  * changes of every tick after that, and a fresh snapshot to everyone on a run change or a reset. The
- * rows, the session state, the feed and the results all go through here, so they share one lock,
+ * rows, the session state, the feed, the results and the open laps all go through here, so they share one lock,
  * one tick and one snapshot, and a viewer never sees two of them from different moments.
  *
  * <p>One {@link ReentrantLock} per session guards its subscriber list, its buffer and every send to
@@ -147,7 +149,7 @@ public class LeaderboardStream {
 
 	/**
 	 * Buffers one applied row for the next tick. Records for a session nobody is watching are
-	 * dropped here and in the three methods after it - there is nowhere for them to go, and the next
+	 * dropped here and in the four methods after it - there is nowhere for them to go, and the next
 	 * viewer reads the store for itself.
 	 */
 	public void onApplied(EnrichedRow row) {
@@ -187,9 +189,24 @@ public class LeaderboardStream {
 	}
 
 	/**
-	 * A newer run overwrote the session in the store, from whichever of the four listeners saw its
+	 * Buffers one driver's applied open lap for the next tick. One older than the one this session
+	 * already saw for that driver is dropped, by the same rule as {@link #onSessionApplied}.
+	 */
+	public void onLapsApplied(LapProgress progress) {
+		withEntry(progress.sessionKey(), entry -> {
+			LapProgress latest = entry.latestLaps.get(progress.driverNumber());
+			if (latest != null && !isAtLeastAsNew(progress.runId(), progress.version(), latest.runId(), latest.version())) {
+				return;
+			}
+			entry.latestLaps.put(progress.driverNumber(), progress);
+			entry.buffer.mergeLaps(progress);
+		});
+	}
+
+	/**
+	 * A newer run overwrote the session in the store, from whichever of the five listeners saw its
 	 * first record. Every buffer and backlog is dropped - they hold records of a run that no longer
-	 * exists - and every subscriber gets one fresh snapshot of all four parts, read from the store,
+	 * exists - and every subscriber gets one fresh snapshot of all five parts, read from the store,
 	 * which by now already carries the record that triggered this call.
 	 */
 	public void onNewRun(long sessionKey) {
@@ -208,6 +225,7 @@ public class LeaderboardStream {
 			Snapshot snapshot = readSnapshot(sessionKey);
 			entry.latestState = snapshot.session();
 			entry.latestResults = snapshot.results();
+			snapshot.laps().forEach(progress -> entry.latestLaps.put(progress.driverNumber(), progress));
 			snapshotEveryone(entry, snapshot, Reading.of(replayLauncher.state(sessionKey)));
 		} finally {
 			entry.lock.unlock();
@@ -228,7 +246,7 @@ public class LeaderboardStream {
 		entry.lock.lock();
 		try {
 			entry.clearBuffers();
-			Snapshot empty = new Snapshot(sessionStore.run(sessionKey).orElse(null), List.of(), null, List.of(), null);
+			Snapshot empty = new Snapshot(sessionStore.run(sessionKey).orElse(null), List.of(), null, List.of(), null, List.of());
 			snapshotEveryone(entry, empty, new Reading(BroadcastStatus.STARTING, null, null));
 		} finally {
 			entry.lock.unlock();
@@ -340,8 +358,9 @@ public class LeaderboardStream {
 		SessionState session = sessionStore.state(sessionKey).orElse(null);
 		List<FeedEvent> feed = sessionStore.feedSnapshot(sessionKey, feedSnapshotSize);
 		SessionResults results = sessionStore.results(sessionKey).orElse(null);
+		List<LapProgress> laps = sessionStore.laps(sessionKey);
 		Instant runId = sessionStore.run(sessionKey).orElse(null);
-		return new Snapshot(runId, rows, session, feed, results);
+		return new Snapshot(runId, rows, session, feed, results, laps);
 	}
 
 	private void sendRetry(Subscriber subscriber) {
@@ -351,13 +370,13 @@ public class LeaderboardStream {
 	private void sendSnapshotFrame(Subscriber subscriber, Snapshot snapshot, Reading reading) {
 		long seq = subscriber.nextSeq();
 		deliver(subscriber, SseEmitter.event().name("snapshot").data(new SnapshotFrame(seq, snapshot.runId(),
-				reading.status(), snapshot.rows(), snapshot.session(), snapshot.feed(), snapshot.results())));
+				reading.status(), snapshot.rows(), snapshot.session(), snapshot.feed(), snapshot.results(), snapshot.laps())));
 		if (reading.playhead() != null) {
 			sendStatusFrame(subscriber, reading);
 		}
 	}
 
-	/** One frame per kind that changed: rows, then the state, then the feed, then the results. */
+	/** One frame per kind that changed: rows, then the state, the feed, the results and the open laps. */
 	private void sendChanges(Subscriber subscriber, Backlog changes) {
 		if (!changes.rows.isEmpty()) {
 			List<EnrichedRow> rows = List.copyOf(changes.rows.values());
@@ -378,6 +397,12 @@ public class LeaderboardStream {
 		if (changes.results != null) {
 			long seq = subscriber.nextSeq();
 			deliver(subscriber, SseEmitter.event().name("results").data(new ResultsFrame(seq, changes.results)));
+		}
+		if (!changes.laps.isEmpty()) {
+			List<LapProgress> laps = List.copyOf(changes.laps.values());
+			Instant runId = laps.stream().map(LapProgress::runId).max(Comparator.naturalOrder()).orElse(null);
+			long seq = subscriber.nextSeq();
+			deliver(subscriber, SseEmitter.event().name("laps").data(new LapsFrame(seq, runId, laps)));
 		}
 	}
 
@@ -452,7 +477,7 @@ public class LeaderboardStream {
 
 	/** What one read of the store gives a snapshot. */
 	private record Snapshot(@Nullable Instant runId, List<EnrichedRow> rows, @Nullable SessionState session,
-			List<FeedEvent> feed, @Nullable SessionResults results) {
+			List<FeedEvent> feed, @Nullable SessionResults results, List<LapProgress> laps) {
 	}
 
 	/** Replay's answer as a viewer sees it; two equal readings send no status frame. */
@@ -467,7 +492,7 @@ public class LeaderboardStream {
 
 	/**
 	 * Changes waiting to be sent: a session's changes until the next tick, or a subscriber's own
-	 * until its snapshot is out. Rows merge per driver and the state and the results keep the higher
+	 * until its snapshot is out. Rows and open laps merge per driver and the state and the results keep the higher
 	 * {@code (runId, version)}, an equal pair keeping the later arrival, since the store writes an
 	 * equal version when the body differs. Feed events are kept once per id.
 	 */
@@ -475,6 +500,7 @@ public class LeaderboardStream {
 
 		private final Map<Integer, EnrichedRow> rows = new LinkedHashMap<>();
 		private final Map<String, FeedEvent> feed = new LinkedHashMap<>();
+		private final Map<Integer, LapProgress> laps = new LinkedHashMap<>();
 		@Nullable
 		private SessionState state;
 		@Nullable
@@ -484,6 +510,13 @@ public class LeaderboardStream {
 			EnrichedRow existing = rows.get(row.driverNumber());
 			if (existing == null || isAtLeastAsNew(row.runId(), row.version(), existing.runId(), existing.version())) {
 				rows.put(row.driverNumber(), row);
+			}
+		}
+
+		void mergeLaps(LapProgress progress) {
+			LapProgress existing = laps.get(progress.driverNumber());
+			if (existing == null || isAtLeastAsNew(progress.runId(), progress.version(), existing.runId(), existing.version())) {
+				laps.put(progress.driverNumber(), progress);
 			}
 		}
 
@@ -507,6 +540,7 @@ public class LeaderboardStream {
 		void mergeAll(Backlog other) {
 			other.rows.values().forEach(this::mergeRow);
 			other.feed.values().forEach(this::addFeedEvent);
+			other.laps.values().forEach(this::mergeLaps);
 			if (other.state != null) {
 				mergeState(other.state);
 			}
@@ -516,12 +550,13 @@ public class LeaderboardStream {
 		}
 
 		boolean isEmpty() {
-			return rows.isEmpty() && feed.isEmpty() && state == null && results == null;
+			return rows.isEmpty() && feed.isEmpty() && laps.isEmpty() && state == null && results == null;
 		}
 
 		void clear() {
 			rows.clear();
 			feed.clear();
+			laps.clear();
 			state = null;
 			results = null;
 		}
@@ -532,7 +567,8 @@ public class LeaderboardStream {
 		private final ReentrantLock lock = new ReentrantLock();
 		private final List<Subscriber> subscribers = new ArrayList<>();
 		private final Backlog buffer = new Backlog();
-		/** The newest state and results this session was told about, to drop one that arrives late. */
+		/** The newest state, results and open lap of each driver this session was told about, to drop a late one. */
+		private final Map<Integer, LapProgress> latestLaps = new HashMap<>();
 		private SessionState latestState;
 		private SessionResults latestResults;
 		private Reading lastReading;
@@ -543,6 +579,7 @@ public class LeaderboardStream {
 			buffer.clear();
 			latestState = null;
 			latestResults = null;
+			latestLaps.clear();
 		}
 	}
 

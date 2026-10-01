@@ -8,15 +8,17 @@
 -- KEYS[4] lb:{sessionKey}:state    hash: ver, json -> SessionState
 -- KEYS[5] lb:{sessionKey}:results  hash: ver, json -> SessionResults
 -- KEYS[6] lb:{sessionKey}:feed     zset: eventTime epoch millis -> JSON FeedEvent
+-- KEYS[7] lb:{sessionKey}:laps     hash: driverNumber -> JSON LapProgress
+-- KEYS[8] lb:{sessionKey}:laps:ver hash: driverNumber -> version
 --
 -- All run comparisons are numeric (tonumber): a marker of "999" must lose to a run of "1000",
 -- which a string compare would get backwards.
 -- A caller with fewer keys would wipe only the data keys it named and leave the rest of the old run
 -- beside the new one, so the call fails before anything is read or written.
-assert(#KEYS == 6, 'session scripts take six keys, got ' .. #KEYS)
+assert(#KEYS == 8, 'session scripts take eight keys, got ' .. #KEYS)
 
 local markerKey = KEYS[3]
-local dataKeys = { KEYS[1], KEYS[2], KEYS[4], KEYS[5], KEYS[6] }
+local dataKeys = { KEYS[1], KEYS[2], KEYS[4], KEYS[5], KEYS[6], KEYS[7], KEYS[8] }
 
 local function wipeData()
 	for _, key in ipairs(dataKeys) do
@@ -33,7 +35,7 @@ local function refreshTtl(ttlMillis)
 	end
 end
 
--- Compares a record's runId with the marker. Returns 'NEW_RUN' after it wiped all five data keys
+-- Compares a record's runId with the marker. Returns 'NEW_RUN' after it wiped all seven data keys
 -- and raised the marker, 'REFUSED' for an older run, or nil for the current run. After 'NEW_RUN'
 -- the caller writes its record and calls refreshTtl, which gives the marker its TTL back.
 local function guardRun(runIdText)

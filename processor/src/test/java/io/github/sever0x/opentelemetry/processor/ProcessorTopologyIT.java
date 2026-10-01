@@ -82,7 +82,8 @@ class ProcessorTopologyIT {
 					new NewTopic(StreamType.SESSION_RESULT.topic(), 1, (short) 1),
 					new NewTopic(StreamType.STARTING_GRID.topic(), 1, (short) 1),
 					new NewTopic(StreamType.CHAMPIONSHIP_DRIVERS.topic(), 1, (short) 1),
-					new NewTopic(StreamType.CHAMPIONSHIP_TEAMS.topic(), 1, (short) 1)
+					new NewTopic(StreamType.CHAMPIONSHIP_TEAMS.topic(), 1, (short) 1),
+					new NewTopic(Topics.BROADCAST_CLOCK, 1, (short) 1)
 			)).all().get(30, TimeUnit.SECONDS);
 		}
 	}
@@ -261,7 +262,7 @@ class ProcessorTopologyIT {
 		// The broker answers for a topic a moment after the admin created it, and this test can be the
 		// first to run after the context starts.
 		try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
-			for (String topic : List.of(Topics.SESSION_STATE, Topics.SESSION_FEED, Topics.SESSION_RESULTS)) {
+			for (String topic : List.of(Topics.SESSION_STATE, Topics.SESSION_FEED, Topics.SESSION_RESULTS, Topics.SESSION_LAPS)) {
 				Awaitility.await().atMost(Duration.ofSeconds(30)).ignoreExceptions().untilAsserted(() -> {
 					TopicDescription description = admin.describeTopics(List.of(topic))
 							.allTopicNames().get(30, TimeUnit.SECONDS).get(topic);

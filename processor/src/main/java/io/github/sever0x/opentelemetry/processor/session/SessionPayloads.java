@@ -5,7 +5,6 @@ import jakarta.annotation.Nullable;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
-import java.time.OffsetDateTime;
 
 /**
  * The payload readers the session folds need beyond {@link Payloads}: a flag, a time, an element of
@@ -35,15 +34,7 @@ final class SessionPayloads {
 	/** The field as an instant, read from OpenF1's ISO offset date-time, or {@code null}. */
 	@Nullable
 	static Instant instant(JsonNode payload, String field) {
-		String text = Payloads.stringField(payload, field);
-		if (text == null) {
-			return null;
-		}
-		try {
-			return OffsetDateTime.parse(text).toInstant();
-		} catch (RuntimeException e) {
-			return null;
-		}
+		return Payloads.instantField(payload, field);
 	}
 
 	/** The field in seconds, as whole milliseconds, or {@code null}. */

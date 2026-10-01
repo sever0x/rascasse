@@ -15,7 +15,7 @@ import java.util.Map;
  * The rows on Redis: a row hash and a version hash per session, under the run marker the session's
  * other keys share. Two Lua scripts, {@code apply.lua} and {@code reset.lua}, make a compare-and-write
  * one atomic step - two clients racing to apply the same driver can never leave a lower version
- * stored. Both run behind {@code marker.lua} and get all six keys of the session: the first row of a
+ * stored. Both run behind {@code marker.lua} and get all eight keys of the session: the first row of a
  * newer run wipes the state, the results and the feed of the older run along with its rows.
  *
  * <p>Every key carries a 24-hour TTL, refreshed on every write. {@code apply} raises it fresh;

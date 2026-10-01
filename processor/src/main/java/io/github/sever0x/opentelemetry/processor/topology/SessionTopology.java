@@ -9,6 +9,7 @@ import io.github.sever0x.opentelemetry.processor.session.QualifyingRules;
 import org.apache.kafka.common.serialization.Serde;
 import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.streams.StreamsBuilder;
+import org.apache.kafka.streams.kstream.Consumed;
 import org.apache.kafka.streams.kstream.KStream;
 import org.apache.kafka.streams.kstream.Produced;
 import org.apache.kafka.streams.kstream.Repartitioned;
@@ -71,6 +72,13 @@ public final class SessionTopology {
 		}
 		session.process(() -> new SessionProcessor(rules), SessionProcessor.STORE_NAME)
 				.to(Topics.SESSION_STATE, Produced.with(Serdes.String(), ProcessorSerdes.sessionState()));
+
+		builder.addStateStore(storeBuilder(LapProgressProcessor.STORE_NAME, ProcessorSerdes.lapProgressValue(), properties));
+		KStream<String, Object> clock = builder.stream(Topics.BROADCAST_CLOCK, Consumed.with(Serdes.String(), ProcessorSerdes.broadcastTick()))
+				.mapValues(tick -> (Object) tick);
+		sessionLaps.mapValues(lap -> (Object) lap).merge(clock)
+				.process(LapProgressProcessor::new, LapProgressProcessor.STORE_NAME)
+				.to(Topics.SESSION_LAPS, Produced.with(Serdes.String(), ProcessorSerdes.lapProgress()));
 
 		builder.addStateStore(storeBuilder(ResultsProcessor.STORE_NAME, ProcessorSerdes.sessionResults(), properties));
 		KStream<String, RawEvent> results = sources.stream(StreamType.SESSION_RESULT);

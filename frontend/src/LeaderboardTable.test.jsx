@@ -576,4 +576,65 @@ describe('LeaderboardTable', () => {
 			}
 		}
 	});
+
+	it('liveSectorAppearsWhenLapsFrameArrives', () => {
+		const lap33 = row({driverNumber: 44, code: 'HAM', lapNumber: 33});
+		const progress = (version, sectors, segments) => ({
+			sessionKey: 9094, driverNumber: 44, runId: '2023-05-28T12:00:00.000Z', version, lapNumber: 33, sectors, segments
+		});
+		const {rerender} = render(
+			<LeaderboardTable rows={[lap33]} sessionType="Race" laps={[progress(1, [null, null, null], [null, null, null])]}/>
+		);
+		expect(cellOf('HAM', 'live-sectors').querySelectorAll('.live-sector')).toHaveLength(3);
+		expect(cellOf('HAM', 'live-sectors').textContent).toBe('');
+
+		rerender(
+			<LeaderboardTable
+				rows={[lap33]}
+				sessionType="Race"
+				laps={[progress(2, ['19.760', null, null], [[2049, 2051], null, null])]}
+			/>
+		);
+		const live = cellOf('HAM', 'live-sectors');
+		expect(live.querySelector('.live-s1').textContent).toBe('19.760');
+		expect(live.querySelector('.live-s2').textContent).toBe('');
+		expect(Array.from(live.querySelectorAll('.live-s1 .mini-sector')).map(node => node.className)).toEqual([
+			'mini-sector mini-green',
+			'mini-sector mini-purple'
+		]);
+	});
+
+	it('liveSectorsOfAnotherLapAreNotShown', () => {
+		// The row has moved on to lap 34; the progress still describes lap 33 until the next tick.
+		render(
+			<LeaderboardTable
+				rows={[row({driverNumber: 44, code: 'HAM', lapNumber: 34})]}
+				sessionType="Race"
+				laps={[{sessionKey: 9094, driverNumber: 44, runId: '2023-05-28T12:00:00.000Z', version: 4, lapNumber: 33,
+					sectors: ['19.760', '35.647', null], segments: [[2049], [2049], null]}]}
+			/>
+		);
+		expect(cellOf('HAM', 'live-sectors').textContent).toBe('');
+	});
+
+	it('previousLapStaysFromTheRow', () => {
+		const lap34 = row({
+			driverNumber: 44, code: 'HAM', lapNumber: 34, lastLap: '1:15.650',
+			sector1: '19.760', sector2: '35.647', sector3: '20.243', segments1: [2049], segments2: [2048], segments3: [2049]
+		});
+		render(
+			<LeaderboardTable
+				rows={[lap34]}
+				sessionType="Race"
+				laps={[{sessionKey: 9094, driverNumber: 44, runId: '2023-05-28T12:00:00.000Z', version: 5, lapNumber: 34,
+					sectors: ['20.425', null, null], segments: [[0, 2048], null, null]}]}
+			/>
+		);
+		expect(cellOf('HAM', 'last-lap').textContent).toBe('1:15.650');
+		expect(cellOf('HAM', 's1').textContent).toBe('19.760');
+		expect(cellOf('HAM', 's2').textContent).toBe('35.647');
+		expect(cellOf('HAM', 's3').textContent).toBe('20.243');
+		expect(miniClasses('HAM')).toEqual(['mini-sector mini-green', 'mini-sector mini-yellow', 'mini-sector mini-green']);
+		expect(cellOf('HAM', 'live-sectors').querySelector('.live-s1').textContent).toBe('20.425');
+	});
 });

@@ -82,6 +82,17 @@ h1 {
 	margin-right: 4px;
 }
 
+/* The lap in progress: each sector's time above its mini-sectors, a fixed width so the cell does
+   not jump as sectors open. */
+.live-sector {
+	display: inline-flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 48px;
+	margin-right: 4px;
+	vertical-align: top;
+}
+
 .mini-sector {
 	display: inline-block;
 	width: 6px;

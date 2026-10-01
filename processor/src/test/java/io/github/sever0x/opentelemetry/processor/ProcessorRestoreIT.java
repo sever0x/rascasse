@@ -180,10 +180,12 @@ class ProcessorRestoreIT {
 					new NewTopic(StreamType.STARTING_GRID.topic(), 1, (short) 1),
 					new NewTopic(StreamType.CHAMPIONSHIP_DRIVERS.topic(), 1, (short) 1),
 					new NewTopic(StreamType.CHAMPIONSHIP_TEAMS.topic(), 1, (short) 1),
+					new NewTopic(Topics.BROADCAST_CLOCK, 1, (short) 1),
 					new NewTopic(Topics.LEADERBOARD_ENRICHED, 20, (short) 1),
 					new NewTopic(Topics.SESSION_STATE, 1, (short) 1),
 					new NewTopic(Topics.SESSION_FEED, 1, (short) 1),
-					new NewTopic(Topics.SESSION_RESULTS, 1, (short) 1)
+					new NewTopic(Topics.SESSION_RESULTS, 1, (short) 1),
+					new NewTopic(Topics.SESSION_LAPS, 1, (short) 1)
 			)).all().get(60, TimeUnit.SECONDS);
 		}
 	}

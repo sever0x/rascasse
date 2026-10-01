@@ -124,12 +124,34 @@ function useBroadcastNow(clock) {
 	return now;
 }
 
+function MiniSectorCodes({segments}) {
+	return (segments ?? []).map((code, index) => (
+		<span key={index} className={`mini-sector ${MINI_SECTOR_CLASS[code] ?? 'mini-none'}`}/>
+	));
+}
+
 function MiniSectors({row}) {
 	return [row.segments1, row.segments2, row.segments3].map((segments, sector) => (
 		<span key={sector} className="mini-sector-group">
-			{(segments ?? []).map((code, index) => (
-				<span key={index} className={`mini-sector ${MINI_SECTOR_CLASS[code] ?? 'mini-none'}`}/>
-			))}
+			<MiniSectorCodes segments={segments}/>
+		</span>
+	));
+}
+
+const NO_SECTORS = [null, null, null];
+
+/**
+ * The lap the driver is on, sector by sector as the broadcast passes each one. Only a progress of
+ * the row's own lap shows: right after a lap ends the row has moved on and the progress still names
+ * the lap before, until the next tick.
+ */
+function LiveSectors({row, progress, session, facts}) {
+	const current = progress?.lapNumber === row.lapNumber ? progress : null;
+	const sectors = current?.sectors ?? NO_SECTORS;
+	return sectors.map((time, index) => (
+		<span key={index} className={`live-sector live-s${index + 1} ${sectorClass(time, index, session, facts)}`.trim()}>
+			{cell(time)}
+			<span className="mini-sector-group"><MiniSectorCodes segments={current?.segments?.[index]}/></span>
 		</span>
 	));
 }
@@ -150,7 +172,13 @@ function Badges({row, facts, blueFlag}) {
 
 /**
  * The timing tower: one row per driver in `position` order, with the last lap, its sectors and
- * mini-sectors, the tyre, pit stops and the marks race control gave.
+ * mini-sectors, the sectors of the lap in progress, the tyre, pit stops and the marks race control
+ * gave.
+ *
+ * The last lap and its sectors come from the row (lap `lapNumber - 1`). The lap in progress comes
+ * from `laps`, one entry per driver: a sector shows once the broadcast has passed its end, with its
+ * mini-sectors. The last sector usually shows first in the row of the next lap: in the archive the
+ * next lap starts before the sectors add up to the end of the one before.
  *
  * The colours are a choice, not a calculation. The processor sends the best laps and sectors in the
  * session state; the table compares the row's last lap (lap `lapNumber - 1`) and its sectors with
@@ -168,12 +196,13 @@ function Badges({row, facts, blueFlag}) {
  *
  * A `null` field renders as an empty cell everywhere except the gap column (see `gapCellText`).
  */
-export default function LeaderboardTable({rows, sessionType, stale, session = null, feed = [], scheduledLaps = null, clock = NO_CLOCK}) {
+export default function LeaderboardTable({rows, sessionType, stale, session = null, feed = [], laps = [], scheduledLaps = null, clock = NO_CLOCK}) {
 	const now = useBroadcastNow(clock);
 	const isRace = sessionType === 'Race';
 	const ordered = [...rows].sort(byPosition);
 	const blueFlags = lastBlueFlags(feed);
 	const leaderLap = ordered.find(row => row.position === 1)?.lapNumber;
+	const progressByDriver = new Map(laps.map(progress => [progress.driverNumber, progress]));
 
 	const blueFlagOn = driverNumber => {
 		const at = blueFlags.get(driverNumber);
@@ -204,6 +233,7 @@ export default function LeaderboardTable({rows, sessionType, stale, session = nu
 					<th>S2</th>
 					<th>S3</th>
 					<th>Mini-sectors</th>
+					<th>Lap now</th>
 					<th>Tyre</th>
 					<th>Age</th>
 					<th>Pits</th>
@@ -234,6 +264,9 @@ export default function LeaderboardTable({rows, sessionType, stale, session = nu
 								</td>
 							))}
 							<td className="mini-sectors"><MiniSectors row={row}/></td>
+							<td className="live-sectors">
+								<LiveSectors row={row} progress={progressByDriver.get(row.driverNumber)} session={session} facts={facts}/>
+							</td>
 							<td className="tyre">{cell(row.tyre)}</td>
 							<td className="tyre-age">{cell(row.tyreAge)}</td>
 							<td className="pits">{cell(row.pitStops)}</td>

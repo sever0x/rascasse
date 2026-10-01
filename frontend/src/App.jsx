@@ -45,6 +45,7 @@ export default function App() {
 				stale={live.stale}
 				session={live.session}
 				feed={live.feed}
+				laps={live.laps}
 				scheduledLaps={summary?.scheduledLaps ?? null}
 				clock={clock}
 			/>
