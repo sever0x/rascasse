@@ -32,6 +32,7 @@ function modelOf(envelope, lastSnapshotRunId) {
 		session: envelope.session ?? null,
 		feed: new Map((envelope.feed ?? []).map(event => [event.id, event])),
 		results: envelope.results ?? null,
+		laps: new Map((envelope.laps ?? []).map(progress => [progress.driverNumber, progress])),
 		lastSnapshotRunId
 	};
 }
@@ -41,7 +42,8 @@ function viewOf(model) {
 		rows: Array.from(model.rows.values()),
 		session: model.session,
 		feed: Array.from(model.feed.values()).sort((a, b) => Date.parse(a.eventTime) - Date.parse(b.eventTime)),
-		results: model.results
+		results: model.results,
+		laps: Array.from(model.laps.values())
 	};
 }
 
@@ -54,6 +56,7 @@ function initialState(sessionKey) {
 		session: null,
 		feed: [],
 		results: null,
+		laps: [],
 		stale: false,
 		playhead: null,
 		speed: null,
@@ -63,13 +66,15 @@ function initialState(sessionKey) {
 
 /**
  * Opens a session's live stream and keeps everything the dashboard shows of it: one row per driver
- * number, the session state, the feed, the results, and the broadcast clock (`playhead`, `speed`).
+ * number, the session state, the feed, the results, each driver's open lap (`laps`), and the
+ * broadcast clock (`playhead`, `speed`).
  *
  * A cold `GET .../leaderboard` starts the broadcast and gives the first state; the SSE connection
  * opened right after carries every update from then on. A `snapshot` frame replaces all of it at
- * once. A `delta` frame merges rows by driver number, and `session` and `results` frames replace
+ * once. A `delta` frame merges rows by driver number, a `laps` frame merges open laps the same way,
+ * each by `(runId, version)`, and `session` and `results` frames replace
  * the object held, each only with a `(runId, version)` no lower than the one it replaces. A
- * `delta` or `feed` frame whose own `runId` is older than the last snapshot's is dropped whole,
+ * `delta`, `laps` or `feed` frame whose own `runId` is older than the last snapshot's is dropped whole,
  * and so is a `session` or `results` frame that carries such a `runId`. Feed events are kept by
  * `id`, so an at-least-once repeat shows once, and come out ordered by `eventTime`.
  *
@@ -134,15 +139,16 @@ export function useLiveSession(sessionKey) {
 			commit({runId: frame.runId ?? null, status: frame.status, stale: false, ...clock});
 		};
 
-		const applyDelta = (frame) => {
+		// Rows and open laps both merge per driver by `(runId, version)`.
+		const mergeByDriver = (field, frame, entries) => {
 			if (olderThanLastSnapshot(frame.runId)) {
 				return;
 			}
-			const rows = modelRef.current.rows;
+			const held = modelRef.current[field];
 			let changed = false;
-			for (const r of frame.rows) {
-				if (supersedes(r, rows.get(r.driverNumber))) {
-					rows.set(r.driverNumber, r);
+			for (const entry of entries) {
+				if (supersedes(entry, held.get(entry.driverNumber))) {
+					held.set(entry.driverNumber, entry);
 					changed = true;
 				}
 			}
@@ -197,7 +203,14 @@ export function useLiveSession(sessionKey) {
 			const source = new EventSource(`/api/sessions/${sessionKey}/stream`);
 			sourceRef.current = source;
 			source.addEventListener('snapshot', event => applySnapshot(JSON.parse(event.data)));
-			source.addEventListener('delta', event => applyDelta(JSON.parse(event.data)));
+			source.addEventListener('delta', event => {
+				const frame = JSON.parse(event.data);
+				mergeByDriver('rows', frame, frame.rows);
+			});
+			source.addEventListener('laps', event => {
+				const frame = JSON.parse(event.data);
+				mergeByDriver('laps', frame, frame.laps);
+			});
 			source.addEventListener('session', event => applyWhole('session', JSON.parse(event.data).state));
 			source.addEventListener('feed', event => applyFeed(JSON.parse(event.data)));
 			source.addEventListener('results', event => applyWhole('results', JSON.parse(event.data).results));
