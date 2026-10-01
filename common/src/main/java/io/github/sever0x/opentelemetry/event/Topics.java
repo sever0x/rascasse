@@ -15,6 +15,9 @@ public final class Topics {
 	/** Carries the {@link SessionResults} of each session, keyed by the session key. */
 	public static final String SESSION_RESULTS = "session.results";
 
+	/** Carries the {@link LapProgress} of each driver, keyed by {@code "<sessionKey>:<driverNumber>"}. */
+	public static final String SESSION_LAPS = "session.laps";
+
 	/** Carries each {@link BroadcastTick} of a session, keyed by the session key. Replay declares it. */
 	public static final String BROADCAST_CLOCK = "broadcast.clock";
 

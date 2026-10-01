@@ -1,8 +1,10 @@
 package io.github.sever0x.opentelemetry.processor;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
+import io.github.sever0x.opentelemetry.event.BroadcastTick;
 import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.event.FeedEvent;
+import io.github.sever0x.opentelemetry.event.LapProgress;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.event.SessionResults;
 import io.github.sever0x.opentelemetry.event.SessionState;
@@ -37,6 +39,8 @@ final class ProcessorDriver implements AutoCloseable {
 	private final TestOutputTopic<String, FeedEvent> feed;
 	private final TestOutputTopic<String, SessionResults> results;
 	private final TestOutputTopic<String, EnrichedRow> leaderboard;
+	private final TestOutputTopic<String, LapProgress> laps;
+	private final TestInputTopic<String, BroadcastTick> clock;
 
 	ProcessorDriver() {
 		Properties properties = new Properties();
@@ -48,6 +52,8 @@ final class ProcessorDriver implements AutoCloseable {
 		feed = driver.createOutputTopic(Topics.SESSION_FEED, Serdes.String().deserializer(), ProcessorSerdes.feedEvent().deserializer());
 		results = driver.createOutputTopic(Topics.SESSION_RESULTS, Serdes.String().deserializer(), ProcessorSerdes.sessionResults().deserializer());
 		leaderboard = driver.createOutputTopic(Topics.LEADERBOARD_ENRICHED, Serdes.String().deserializer(), ProcessorSerdes.enrichedRow().deserializer());
+		laps = driver.createOutputTopic(Topics.SESSION_LAPS, Serdes.String().deserializer(), ProcessorSerdes.lapProgress().deserializer());
+		clock = driver.createInputTopic(Topics.BROADCAST_CLOCK, Serdes.String().serializer(), ProcessorSerdes.broadcastTick().serializer());
 	}
 
 	/** The topology the application runs, built the way its bean builds it. */
@@ -65,6 +71,16 @@ final class ProcessorDriver implements AutoCloseable {
 
 	void pipeAll(List<RawEvent> events) {
 		events.forEach(this::pipe);
+	}
+
+	/** A tick on {@code broadcast.clock}, keyed by its session as replay keys it. */
+	void tick(BroadcastTick tick) {
+		clock.pipeInput(String.valueOf(tick.sessionKey()), tick);
+	}
+
+	/** A tick as a raw record, for headers the serde must not read. */
+	void tick(TestRecord<String, BroadcastTick> tick) {
+		clock.pipeInput(tick);
 	}
 
 	/** Every {@link SessionState} written so far, with its key; reading drains the topic. */
@@ -86,6 +102,11 @@ final class ProcessorDriver implements AutoCloseable {
 
 	List<EnrichedRow> rows() {
 		return leaderboard.readValuesToList();
+	}
+
+	/** Every {@link LapProgress} written so far, with its key; reading drains the topic. */
+	List<TestRecord<String, LapProgress>> laps() {
+		return laps.readRecordsToList();
 	}
 
 	static String keyOf(RawEvent event) {
