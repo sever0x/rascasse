@@ -131,13 +131,14 @@ event time, paces the merged stream against the wall clock, and produces each re
 **Enrich — `processor`.** Two branches on one set of sources (`RawSources`, one source node per
 topic). The row branch merges the driver-keyed `position`, `intervals`, `laps` and `stints` with a
 re-keyed `drivers` roster, folds each record into the `driver-state` store and writes one
-`EnrichedRow` per change into `leaderboard.enriched`. Every derived field of a row lives here: places
-gained, the gap to the leader, the lap in progress, the previous lap's time, its sectors and
-mini-sectors, the tyre and its age, the pit stops. The session branch has three outputs, each on a one-partition topic:
-`session.state` (`SessionProcessor`: flags, the qualifying part and its clock, weather, best laps and
-sectors, penalties, the standings before), `session.feed` (`FeedMapper`: race control, overtakes,
-team radio, pit stops) and `session.results` (`ResultsProcessor`). `LapProgressProcessor` opens the
-sectors of each open lap on the ticks of `broadcast.clock` and writes `session.laps`.
+`EnrichedRow` per change into `leaderboard.enriched`. Every derived field of a row lives here:
+places gained, the gap to the leader, the lap in progress, the previous lap's time, its sectors and
+mini-sectors, the tyre and its age, the pit stops. The session branch has three outputs, each on a
+one-partition topic: `session.state` (`SessionProcessor`: flags, the qualifying part and its clock,
+weather, best laps and sectors, penalties, the standings before), `session.feed` (`FeedMapper`: race
+control, overtakes, team radio, pit stops) and `session.results` (`ResultsProcessor`).
+`LapProgressProcessor` opens the sectors of each open lap on the ticks of `broadcast.clock` and
+writes `session.laps`.
 
 **Read — `serving`.** Consumes `leaderboard.enriched` with `EnrichedListener` and the four `session.*`
 topics with `SessionListener` (group `serving`), keeps the read-model in Redis behind
