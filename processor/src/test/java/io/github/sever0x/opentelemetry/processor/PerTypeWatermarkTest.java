@@ -99,7 +99,7 @@ class PerTypeWatermarkTest extends AbstractTopologyTest {
 		assertThat(leaderboard.readValuesToList())
 				.allSatisfy(row -> {
 					assertThat(row.version()).isEqualTo(first.version());
-					assertThat(row.gapToLeader()).isEqualTo("+5.5");
+					assertThat(row.gapToLeader()).isEqualTo("+5.500");
 				});
 	}
 

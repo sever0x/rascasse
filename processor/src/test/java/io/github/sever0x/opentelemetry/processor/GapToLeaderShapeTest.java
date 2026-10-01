@@ -19,7 +19,7 @@ class GapToLeaderShapeTest extends AbstractTopologyTest {
 	void aNumberIsPrefixedWithAPlus() {
 		intervals.pipeInput("44", RawEvents.intervals(SESSION_KEY, RUN, 44, RUN.plusSeconds(1), 27.9));
 
-		assertThat(leaderboard.readValue().gapToLeader()).isEqualTo("+27.9");
+		assertThat(leaderboard.readValue().gapToLeader()).isEqualTo("+27.900");
 	}
 
 	@Test
@@ -46,7 +46,7 @@ class GapToLeaderShapeTest extends AbstractTopologyTest {
 	@Test
 	void aRecordWithoutAGapLeavesTheFieldEmpty() {
 		intervals.pipeInput("44", RawEvents.intervals(SESSION_KEY, RUN, 44, RUN.plusSeconds(1), 5.5));
-		assertThat(leaderboard.readValue().gapToLeader()).isEqualTo("+5.5");
+		assertThat(leaderboard.readValue().gapToLeader()).isEqualTo("+5.500");
 
 		intervals.pipeInput("44", RawEvents.intervalsWithoutGap(SESSION_KEY, RUN, 44, RUN.plusSeconds(2)));
 
