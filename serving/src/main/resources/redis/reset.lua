@@ -1,4 +1,4 @@
--- Drops the session's five data keys and raises the marker by one. Runs behind marker.lua, which
+-- Drops the session's seven data keys and raises the marker by one. Runs behind marker.lua, which
 -- lists KEYS and defines wipeData.
 --
 -- A straggler of the run just reset - carrying the old runId - is then refused by every apply

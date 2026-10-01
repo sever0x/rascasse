@@ -10,9 +10,9 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The read-model of a session beside its rows: the session state, the results and the feed. All
- * three sit under the same run marker as the rows of {@link LeaderboardStore}, so a record of an
- * older run is refused here too, and the first record of a newer run - on any of the four paths -
+ * The read-model of a session beside its rows: the session state, the results, the feed and each
+ * driver's open lap. All four sit under the same run marker as the rows of {@link LeaderboardStore}, so a record of an
+ * older run is refused here too, and the first record of a newer run - on any of the five paths -
  * wipes what the older run left on all of them.
  */
 public interface SessionStore {
@@ -33,8 +33,10 @@ public interface SessionStore {
 	 */
 	ApplyResult applyFeedEvent(FeedEvent event);
 
+	/** Applies one driver's open lap by the same rule as {@link #applyState}, per driver. */
 	ApplyResult applyLaps(LapProgress progress);
 
+	/** The open lap of every driver the session holds one for, in no order. */
 	List<LapProgress> laps(long sessionKey);
 
 	/** The latest {@code limit} events of the session, oldest first. */

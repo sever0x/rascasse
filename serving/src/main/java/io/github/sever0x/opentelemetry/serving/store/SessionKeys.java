@@ -4,8 +4,9 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * The six Redis keys of one session and the TTL they share. Every script gets all six, in the order
- * of {@link #all}, because the run marker guards every data key: a newer run wipes all five at once.
+ * The eight Redis keys of one session and the TTL they share. Every script gets all eight, in the
+ * order of {@link #all}, because the run marker guards every data key: a newer run wipes all seven at
+ * once.
  */
 final class SessionKeys {
 
@@ -14,10 +15,10 @@ final class SessionKeys {
 	private SessionKeys() {
 	}
 
-	/** {@code KEYS[1..6]} of every script, in the order {@code marker.lua} reads them. */
+	/** {@code KEYS[1..8]} of every script, in the order {@code marker.lua} reads them. */
 	static List<String> all(long sessionKey) {
 		return List.of(rows(sessionKey), versions(sessionKey), marker(sessionKey),
-				state(sessionKey), results(sessionKey), feed(sessionKey));
+				state(sessionKey), results(sessionKey), feed(sessionKey), laps(sessionKey), lapVersions(sessionKey));
 	}
 
 	static String rows(long sessionKey) {
@@ -42,5 +43,13 @@ final class SessionKeys {
 
 	static String feed(long sessionKey) {
 		return "lb:" + sessionKey + ":feed";
+	}
+
+	static String laps(long sessionKey) {
+		return "lb:" + sessionKey + ":laps";
+	}
+
+	static String lapVersions(long sessionKey) {
+		return "lb:" + sessionKey + ":laps:ver";
 	}
 }

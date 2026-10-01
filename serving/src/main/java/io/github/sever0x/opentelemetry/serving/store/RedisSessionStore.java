@@ -17,7 +17,8 @@ import java.util.Set;
 /**
  * The session read-model on Redis: {@code lb:{k}:state} and {@code lb:{k}:results} are hashes of
  * {@code ver} and {@code json}, {@code lb:{k}:feed} is a sorted set scored by event time in epoch
- * milliseconds. Each write is one Lua script behind {@code marker.lua}, the same run guard the rows
+ * milliseconds. {@code lb:{k}:laps} and {@code lb:{k}:laps:ver} hold each driver's open lap and its
+ * version, the way the rows are held. Each write is one Lua script behind {@code marker.lua}, the same run guard the rows
  * use.
  *
  * <p>The feed has no version: an event does not change after it appears, and a repeat carries the
@@ -41,6 +42,8 @@ public class RedisSessionStore implements SessionStore {
 	private final DefaultRedisScript<String> resultsScript = SessionScripts.withMarker("redis/apply_results.lua");
 
 	private final DefaultRedisScript<String> feedScript = SessionScripts.withMarker("redis/apply_feed.lua");
+
+	private final DefaultRedisScript<String> lapsScript = SessionScripts.withMarker("redis/apply_laps.lua");
 
 	public RedisSessionStore(StringRedisTemplate redisTemplate) {
 		this.redisTemplate = redisTemplate;
@@ -76,12 +79,19 @@ public class RedisSessionStore implements SessionStore {
 
 	@Override
 	public ApplyResult applyLaps(LapProgress progress) {
-		return ApplyResult.REFUSED;
+		return run(lapsScript, "apply_laps.lua", progress.sessionKey(),
+				String.valueOf(progress.driverNumber()),
+				String.valueOf(progress.runId().toEpochMilli()),
+				String.valueOf(progress.version()),
+				jsonMapper.writeValueAsString(progress),
+				String.valueOf(SessionKeys.TTL.toMillis()));
 	}
 
 	@Override
 	public List<LapProgress> laps(long sessionKey) {
-		return List.of();
+		return redisTemplate.<String, String>opsForHash().values(SessionKeys.laps(sessionKey)).stream()
+				.map(json -> jsonMapper.readValue(json, LapProgress.class))
+				.toList();
 	}
 
 	@Override
