@@ -72,7 +72,9 @@ class ChampionshipBeforeDeriverTest {
 				entry(StreamType.CHAMPIONSHIP_TEAMS, 1, 200),
 				new StreamEntry("car_data", "CAR_DATA", "driver_number", "date", "TIMESERIES", 10, 100, null,
 						List.of(new Chunk("car_data/part-000.jsonl.gz", 10, 100, "2023-05-28T12:00Z", "2023-05-28T12:10Z"))))));
-		put(PRACTICE + "/_manifest.json", manifest(9087, "Practice 1", List.of(entry(StreamType.DRIVERS, 20, 1500))));
+		// OpenF1 has no standings for a practice: the loader records the stream with no records and writes no file.
+		put(PRACTICE + "/_manifest.json", manifest(9087, "Practice 1", List.of(entry(StreamType.DRIVERS, 20, 1500),
+				entry(StreamType.CHAMPIONSHIP_DRIVERS, 0, 0), entry(StreamType.CHAMPIONSHIP_TEAMS, 0, 0))));
 		put(MEETING + "/.lock", new byte[0]);
 		put(".lock", new byte[0]);
 		new SessionIndexWriter(blobStore, storageKeyBuilder, objectMapper).reindex(BUCKET);
@@ -135,7 +137,8 @@ class ChampionshipBeforeDeriverTest {
 		assertThat(drivers.get("sizeBytes").asLong())
 				.isEqualTo(bytes(RACE + "/championship_drivers_before.jsonl.gz").length);
 		// A session without standings is left alone.
-		assertThat(streamNames(PRACTICE)).containsExactly("drivers");
+		assertThat(streamNames(PRACTICE)).containsExactly("drivers", "championship_drivers", "championship_teams");
+		assertThat(blobStore.list(BUCKET, PRACTICE)).containsExactly(PRACTICE + "/_manifest.json");
 	}
 
 	@Test

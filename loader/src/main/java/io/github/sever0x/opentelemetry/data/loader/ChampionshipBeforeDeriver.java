@@ -38,7 +38,8 @@ import java.util.zip.GZIPInputStream;
  *
  * <p>The step reads the archive only. It walks the complete sessions of the index, not the meetings,
  * because a meeting the loader finished carries a {@code .lock} and the loader skips it; it neither
- * checks nor writes a lock. A session without standings - a practice, a qualifying - is left as it is.
+ * checks nor writes a lock. A session without standings - a practice, a qualifying, where the manifest
+ * lists the stream with no records - is left as it is.
  *
  * <p>The manifest is rewritten as a tree, so every field the step does not touch is written back as
  * it was read, {@code ingest.complete} included. A derived entry already present is replaced where it
@@ -99,7 +100,8 @@ public class ChampionshipBeforeDeriver {
 
 		for (Derived derived : DERIVED) {
 			JsonNode source = find(streams, derived.source().id());
-			if (source == null || !source.path(FILE).isString()) {
+			// The loader records a stream OpenF1 had no data for with no records and writes no file.
+			if (source == null || !source.path(FILE).isString() || source.path("records").asLong() == 0) {
 				continue;
 			}
 			List<ObjectNode> records = readRecords(bucket, storageKeyBuilder.resolve(session, source.get(FILE).asString())).stream()
