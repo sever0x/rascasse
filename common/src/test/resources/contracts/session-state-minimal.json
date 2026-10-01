@@ -14,5 +14,6 @@
   "weather": null,
   "sessionBest": null,
   "sessionBestSectors": [],
-  "drivers": {}
+  "drivers": {},
+  "standingsBefore": null
 }

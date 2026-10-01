@@ -151,7 +151,8 @@ class ProcessorRestoreIT {
 	private static SessionState contract(SessionState state) {
 		return new SessionState(state.sessionKey(), state.runId(), 0, Instant.EPOCH, state.phase(), state.qualifyingPart(),
 				state.partClock(), state.knockoutFrom(), state.eliminatedFrom(), state.trackFlag(), state.yellowSectors(),
-				state.drsEnabled(), state.weather(), state.sessionBest(), state.sessionBestSectors(), state.drivers());
+				state.drsEnabled(), state.weather(), state.sessionBest(), state.sessionBestSectors(), state.drivers(),
+				state.standingsBefore());
 	}
 
 	/** The same records through the driver, in one pass: what the topology writes with no break. */
@@ -180,6 +181,8 @@ class ProcessorRestoreIT {
 					new NewTopic(StreamType.STARTING_GRID.topic(), 1, (short) 1),
 					new NewTopic(StreamType.CHAMPIONSHIP_DRIVERS.topic(), 1, (short) 1),
 					new NewTopic(StreamType.CHAMPIONSHIP_TEAMS.topic(), 1, (short) 1),
+					new NewTopic(StreamType.CHAMPIONSHIP_DRIVERS_BEFORE.topic(), 1, (short) 1),
+					new NewTopic(StreamType.CHAMPIONSHIP_TEAMS_BEFORE.topic(), 1, (short) 1),
 					new NewTopic(Topics.LEADERBOARD_ENRICHED, 20, (short) 1),
 					new NewTopic(Topics.SESSION_STATE, 1, (short) 1),
 					new NewTopic(Topics.SESSION_FEED, 1, (short) 1),

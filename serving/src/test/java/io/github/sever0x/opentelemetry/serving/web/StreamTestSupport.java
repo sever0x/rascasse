@@ -61,7 +61,7 @@ final class StreamTestSupport {
 
 	static SessionState state(long sessionKey, Instant runId, long version, TrackFlag flag) {
 		return new SessionState(sessionKey, runId, version, runId.plusSeconds(version), SessionPhase.STARTED,
-				null, null, null, null, flag, List.of(), null, null, null, List.of(), Map.of());
+				null, null, null, null, flag, List.of(), null, null, null, List.of(), Map.of(), null);
 	}
 
 	static SessionResults results(long sessionKey, Instant runId, long version) {

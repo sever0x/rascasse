@@ -30,9 +30,10 @@ class SessionTopologyInputsTest {
 	private static final TopologyDescription DESCRIPTION = ProcessorDriver.topology().describe();
 
 	@Test
-	void readsRaceControlWeatherAndSessionLaps() {
+	void readsRaceControlWeatherSessionLapsAndTheStandingsBefore() {
 		assertThat(externalSources(subtopologyWithStore(SessionProcessor.STORE_NAME)))
-				.containsExactlyInAnyOrder("race_control.raw", "weather.raw");
+				.containsExactlyInAnyOrder("race_control.raw", "weather.raw", "championship_drivers_before.raw",
+						"championship_teams_before.raw");
 		assertThat(sources(subtopologyWithStore(SessionProcessor.STORE_NAME)))
 				.anyMatch(topic -> topic.endsWith("session-laps-repartition"));
 	}

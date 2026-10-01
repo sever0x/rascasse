@@ -7,6 +7,7 @@ import io.github.sever0x.opentelemetry.event.PartClock;
 import io.github.sever0x.opentelemetry.event.Penalty;
 import io.github.sever0x.opentelemetry.event.SessionPhase;
 import io.github.sever0x.opentelemetry.event.SessionState;
+import io.github.sever0x.opentelemetry.event.StandingsBefore;
 import io.github.sever0x.opentelemetry.event.TrackFlag;
 import io.github.sever0x.opentelemetry.event.Weather;
 import io.github.sever0x.opentelemetry.processor.session.ParsedControl.Action;
@@ -17,6 +18,7 @@ import tools.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +43,10 @@ import java.util.function.UnaryOperator;
  *
  * <p>{@code race} is set by the first race control record that carries a lap number: race control
  * counts laps in a race only. It is what leaves {@code gapToFastest} empty in a race.
+ *
+ * <p>{@code standingsBefore} grows by one driver or one team per record of the standings before the
+ * session. A driver or a team already held keeps the values it was first given: those are the
+ * standings before the session, and nothing later in the run moves them.
  */
 public record SessionFacts(
 		SessionPhase phase,
@@ -55,7 +61,8 @@ public record SessionFacts(
 		@Nullable Weather weather,
 		boolean race,
 		Map<Integer, List<PartWindow>> windows,
-		Map<Integer, DriverFacts> drivers
+		Map<Integer, DriverFacts> drivers,
+		@Nullable StandingsBefore standingsBefore
 ) {
 
 	public SessionFacts {
@@ -66,7 +73,7 @@ public record SessionFacts(
 
 	public static SessionFacts initial() {
 		return new SessionFacts(SessionPhase.NOT_STARTED, null, null, null, null, TrackFlag.GREEN, null,
-				Map.of(), null, null, false, Map.of(), Map.of());
+				Map.of(), null, null, false, Map.of(), Map.of(), null);
 	}
 
 	/**
@@ -120,6 +127,51 @@ public record SessionFacts(
 		return draft.build();
 	}
 
+	/**
+	 * These facts with one record of the standings before the session - a driver for
+	 * {@code championship_drivers_before}, a team for {@code championship_teams_before} - or
+	 * {@code null} when the record lacks a field this build can read.
+	 */
+	@Nullable
+	public SessionFacts onStandingBefore(String type, JsonNode record) {
+		Integer position = Payloads.intField(record, "position_start");
+		Double points = Payloads.doubleField(record, "points_start");
+		if (position == null || points == null) {
+			return null;
+		}
+		List<StandingsBefore.Driver> drivers = standingsBefore == null ? List.of() : standingsBefore.drivers();
+		List<StandingsBefore.Team> teams = standingsBefore == null ? List.of() : standingsBefore.teams();
+		if ("championship_drivers_before".equals(type)) {
+			Integer driver = Payloads.intField(record, "driver_number");
+			if (driver == null) {
+				return null;
+			}
+			if (drivers.stream().noneMatch(held -> held.driverNumber() == driver)) {
+				drivers = sorted(drivers, new StandingsBefore.Driver(driver, position, points),
+						Comparator.comparingInt(StandingsBefore.Driver::position).thenComparingInt(StandingsBefore.Driver::driverNumber));
+			}
+		} else {
+			String team = Payloads.stringField(record, "team_name");
+			if (team == null) {
+				return null;
+			}
+			if (teams.stream().noneMatch(held -> held.teamName().equals(team))) {
+				teams = sorted(teams, new StandingsBefore.Team(team, position, points),
+						Comparator.comparingInt(StandingsBefore.Team::position).thenComparing(StandingsBefore.Team::teamName));
+			}
+		}
+		Draft draft = new Draft(this);
+		draft.standingsBefore = new StandingsBefore(drivers, teams);
+		return draft.build();
+	}
+
+	private static <T> List<T> sorted(List<T> held, T added, Comparator<T> order) {
+		List<T> all = new ArrayList<>(held);
+		all.add(added);
+		all.sort(order);
+		return all;
+	}
+
 	/** These facts with the bests of {@code driverNumber} taken from its history. */
 	public SessionFacts withHistory(int driverNumber, LapHistory history) {
 		Draft draft = new Draft(this);
@@ -166,7 +218,7 @@ public record SessionFacts(
 		});
 		return new SessionState(sessionKey, runId, version, eventTime, phase, qualifyingPart, partClock, knockoutFrom,
 				eliminatedFrom, trackFlag(), List.copyOf(new TreeMap<>(yellowSectors).keySet()), drsEnabled, weather,
-				fastest == null ? null : bestLap(fastest.driver, fastest.mark), sessionBestSectors, facts);
+				fastest == null ? null : bestLap(fastest.driver, fastest.mark), sessionBestSectors, facts, standingsBefore);
 	}
 
 	private TrackFlag trackFlag() {
@@ -278,6 +330,7 @@ public record SessionFacts(
 		private boolean race;
 		private final Map<Integer, List<PartWindow>> windows;
 		private final Map<Integer, DriverFacts> drivers;
+		private StandingsBefore standingsBefore;
 
 		private Draft(SessionFacts facts) {
 			phase = facts.phase();
@@ -293,6 +346,7 @@ public record SessionFacts(
 			race = facts.race();
 			windows = new HashMap<>(facts.windows());
 			drivers = new HashMap<>(facts.drivers());
+			standingsBefore = facts.standingsBefore();
 		}
 
 		private void flag(ParsedControl control) {
@@ -394,7 +448,7 @@ public record SessionFacts(
 
 		private SessionFacts build() {
 			return new SessionFacts(phase, qualifyingPart, partClock, knockoutFrom, eliminatedFrom, baseFlag, safetyCar,
-					yellowSectors, drsEnabled, weather, race, windows, drivers);
+					yellowSectors, drsEnabled, weather, race, windows, drivers, standingsBefore);
 		}
 	}
 }

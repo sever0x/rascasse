@@ -26,7 +26,8 @@ import java.util.Map;
  *   <li>the feed - {@link FeedMapper} on each of {@code race_control}, {@code overtakes},
  *       {@code team_radio} and {@code stints}, each with its own sink on {@code session.feed};</li>
  *   <li>the session - {@link SessionProcessor} over the {@code session-state} store, fed by
- *       {@code race_control}, {@code weather} and {@code session-laps}, out to {@code session.state};</li>
+ *       {@code race_control}, {@code weather}, {@code session-laps} and the standings before the
+ *       session, out to {@code session.state};</li>
  *   <li>the results - {@link ResultsProcessor} over the {@code session-results} store, fed by the
  *       streams replay sends after the timeline, out to {@code session.results}.</li>
  * </ul>
@@ -43,8 +44,12 @@ public final class SessionTopology {
 
 	private static final int SESSION_PARTITIONS = 1;
 
-	/** The streams the session folds besides race control and its own laps. */
-	private static final List<StreamType> SESSION_INPUTS = List.of(StreamType.WEATHER);
+	/**
+	 * The streams the session folds besides race control and its own laps. The standings before the
+	 * session are session-keyed on one partition, like weather, so they join the session's one task.
+	 */
+	private static final List<StreamType> SESSION_INPUTS = List.of(StreamType.WEATHER, StreamType.CHAMPIONSHIP_DRIVERS_BEFORE,
+			StreamType.CHAMPIONSHIP_TEAMS_BEFORE);
 
 	/** The streams replay sends once the timeline has run out, besides the classification. */
 	private static final List<StreamType> RESULT_INPUTS = List.of(StreamType.STARTING_GRID, StreamType.CHAMPIONSHIP_DRIVERS,

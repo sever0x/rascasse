@@ -82,7 +82,9 @@ class ProcessorTopologyIT {
 					new NewTopic(StreamType.SESSION_RESULT.topic(), 1, (short) 1),
 					new NewTopic(StreamType.STARTING_GRID.topic(), 1, (short) 1),
 					new NewTopic(StreamType.CHAMPIONSHIP_DRIVERS.topic(), 1, (short) 1),
-					new NewTopic(StreamType.CHAMPIONSHIP_TEAMS.topic(), 1, (short) 1)
+					new NewTopic(StreamType.CHAMPIONSHIP_TEAMS.topic(), 1, (short) 1),
+					new NewTopic(StreamType.CHAMPIONSHIP_DRIVERS_BEFORE.topic(), 1, (short) 1),
+					new NewTopic(StreamType.CHAMPIONSHIP_TEAMS_BEFORE.topic(), 1, (short) 1)
 			)).all().get(30, TimeUnit.SECONDS);
 		}
 	}

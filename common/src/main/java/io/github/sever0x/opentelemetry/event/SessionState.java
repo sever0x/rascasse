@@ -18,7 +18,9 @@ import java.util.Objects;
  * <p>{@code qualifyingPart}, {@code partClock}, {@code knockoutFrom} and {@code eliminatedFrom} are
  * {@code null} outside qualifying. {@code drsEnabled} is {@code null} until race control first reports
  * on DRS. {@code sessionBestSectors} holds three sectors or none. {@code drivers} carries only the
- * drivers the session holds a fact about.
+ * drivers the session holds a fact about. {@code standingsBefore} is {@code null} until the first
+ * record of the standings before the session arrives, and stays {@code null} in a session that has
+ * none: a practice or a qualifying.
  *
  * <p>{@code runId} and {@code eventTime} are never {@code null}: the compact constructor rejects
  * them, so a state read without one fails to deserialize.
@@ -39,7 +41,8 @@ public record SessionState(
 		@Nullable Weather weather,
 		@Nullable BestLap sessionBest,
 		List<BestSector> sessionBestSectors,
-		Map<Integer, DriverSessionFacts> drivers
+		Map<Integer, DriverSessionFacts> drivers,
+		@Nullable StandingsBefore standingsBefore
 ) {
 
 	public SessionState {
