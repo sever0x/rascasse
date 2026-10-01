@@ -62,6 +62,19 @@ function sessionResults(overrides = {}) {
 	};
 }
 
+function lapProgress(overrides = {}) {
+	return {
+		sessionKey: 9094,
+		driverNumber: 44,
+		runId: RUN_A,
+		version: 1,
+		lapNumber: 33,
+		sectors: [null, null, null],
+		segments: [null, null, null],
+		...overrides
+	};
+}
+
 function okLeaderboard(body) {
 	return {ok: true, status: 200, json: async () => body};
 }
@@ -353,5 +366,44 @@ describe('useLiveSession', () => {
 		expect(result.current.session).toBeNull();
 		expect(result.current.feed).toEqual([]);
 		expect(result.current.results).toBeNull();
+	});
+
+	it('lapsFrameIsAcceptedByRunAndVersionPerDriver', async () => {
+		const {result} = await mountAndConnect();
+		const source = FakeEventSource.instances[0];
+		act(() => source.emit('snapshot', snapshot({laps: [lapProgress({version: 2})]})));
+		expect(result.current.laps).toEqual([lapProgress({version: 2})]);
+
+		const sectorOne = lapProgress({version: 3, sectors: ['19.760', null, null], segments: [[2049], null, null]});
+		act(() => source.emit('laps', {seq: 1, runId: RUN_A, laps: [sectorOne, lapProgress({driverNumber: 1})]}));
+		expect(result.current.laps).toHaveLength(2);
+		expect(result.current.laps.find(progress => progress.driverNumber === 44)).toEqual(sectorOne);
+
+		// An older version of the same run changes nothing; a newer run wins at any version.
+		act(() => source.emit('laps', {seq: 2, runId: RUN_A, laps: [lapProgress({version: 2})]}));
+		expect(result.current.laps.find(progress => progress.driverNumber === 44)).toEqual(sectorOne);
+
+		act(() => source.emit('laps', {seq: 3, runId: RUN_B, laps: [lapProgress({runId: RUN_B, version: 1, lapNumber: 1})]}));
+		expect(result.current.laps.find(progress => progress.driverNumber === 44)).toMatchObject({runId: RUN_B, lapNumber: 1});
+	});
+
+	it('lapsFrameOfARunOlderThanTheLastSnapshotIsDropped', async () => {
+		const {result} = await mountAndConnect();
+		const source = FakeEventSource.instances[0];
+		act(() => source.emit('snapshot', snapshot({runId: RUN_B})));
+
+		act(() => source.emit('laps', {seq: 1, runId: RUN_A, laps: [lapProgress({version: 50})]}));
+
+		expect(result.current.laps).toEqual([]);
+	});
+
+	it('snapshotOfANewRunClearsTheLaps', async () => {
+		const {result} = await mountAndConnect();
+		const source = FakeEventSource.instances[0];
+		act(() => source.emit('snapshot', snapshot({laps: [lapProgress()]})));
+
+		act(() => source.emit('snapshot', snapshot({seq: 1, runId: RUN_B, status: 'starting'})));
+
+		expect(result.current.laps).toEqual([]);
 	});
 });
