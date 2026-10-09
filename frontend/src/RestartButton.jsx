@@ -39,10 +39,11 @@ export default function RestartButton({sessionKey, onRestarted}) {
 
 	return (
 		<span className="restart">
-			<button type="button" onClick={restart} disabled={busy}>
+			<button type="button" className="btn btn-primary" onClick={restart} disabled={busy}>
+				<span className={busy ? 'btn-icon icon-restart is-spinning' : 'btn-icon icon-restart'} aria-hidden="true"/>
 				{busy ? 'Restarting...' : 'Restart'}
 			</button>
-			{error && <span className="restart-error">{error}</span>}
+			{error && <span className="restart-error" role="alert">{error}</span>}
 		</span>
 	);
 }

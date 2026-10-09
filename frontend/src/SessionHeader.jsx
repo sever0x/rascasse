@@ -4,22 +4,16 @@ import {useEffect, useState} from 'react';
 // seconds from skipping a second at 1x.
 const CLOCK_READ_MS = 250;
 
-/** Label and colours of each track flag, as the broadcast paints them. */
-const TRACK_FLAG_STYLE = {
-	GREEN: {label: 'GREEN', style: {background: '#1f9d55', color: '#ffffff'}},
-	YELLOW: {label: 'YELLOW', style: {background: '#f5c518', color: '#12121a'}},
-	DOUBLE_YELLOW: {
-		label: 'DOUBLE YELLOW',
-		style: {background: 'repeating-linear-gradient(90deg, #f5c518 0 45%, #12121a 45% 55%)', color: '#12121a'}
-	},
-	SC: {label: 'SAFETY CAR', style: {background: '#f5c518', color: '#12121a'}},
-	VSC: {label: 'VIRTUAL SAFETY CAR', style: {background: '#f5c518', color: '#12121a'}},
-	VSC_ENDING: {label: 'VSC ENDING', style: {background: '#f5c518', color: '#12121a', opacity: 0.7}},
-	RED: {label: 'RED FLAG', style: {background: '#d62d20', color: '#ffffff'}},
-	CHEQUERED: {
-		label: 'CHEQUERED FLAG',
-		style: {background: 'repeating-conic-gradient(#ffffff 0 25%, #12121a 0 50%) 0 0 / 12px 12px', color: '#d62d20'}
-	}
+/** The label of each track flag. Its colours are in the stylesheet, under `flag-<state>`. */
+const TRACK_FLAG_LABEL = {
+	GREEN: 'GREEN',
+	YELLOW: 'YELLOW',
+	DOUBLE_YELLOW: 'DOUBLE YELLOW',
+	SC: 'SAFETY CAR',
+	VSC: 'VIRTUAL SAFETY CAR',
+	VSC_ENDING: 'VSC ENDING',
+	RED: 'RED FLAG',
+	CHEQUERED: 'CHEQUERED FLAG'
 };
 
 function isNumber(value) {
@@ -71,21 +65,40 @@ function countdownOf(session, summary, now) {
 	return null;
 }
 
-function sessionTitle(summary) {
+function SessionTitle({summary}) {
 	if (summary == null) {
-		return '';
+		return <span className="session-title session-title-empty">No session selected</span>;
 	}
-	return [summary.year, summary.country, summary.sessionName].filter(part => part != null).join(' ');
+	return (
+		<span className="session-title">
+			{summary.country != null && <span className="session-country">{summary.country}</span>}
+			{summary.sessionName != null && <span className="session-name">{summary.sessionName}</span>}
+			{(summary.circuit != null || summary.year != null) && (
+				<span className="session-meta">{[summary.circuit, summary.year].filter(part => part != null).join(' · ')}</span>
+			)}
+		</span>
+	);
 }
 
 function TrackFlag({flag}) {
 	if (flag == null) {
 		return null;
 	}
-	const known = TRACK_FLAG_STYLE[flag];
 	return (
-		<span className={`track-flag flag-${String(flag).toLowerCase().replace('_', '-')}`} style={known?.style}>
-			{known?.label ?? String(flag)}
+		<span className={`track-flag flag-${String(flag).toLowerCase().replace('_', '-')}`}>
+			<span className="track-flag-swatch" aria-hidden="true"/>
+			{TRACK_FLAG_LABEL[flag] ?? String(flag)}
+		</span>
+	);
+}
+
+function WeatherItem({label, value, unit}) {
+	if (!isNumber(value)) {
+		return null;
+	}
+	return (
+		<span className="weather-item">
+			<span className="weather-label">{label}</span>{' '}{`${value} ${unit}`}
 		</span>
 	);
 }
@@ -94,21 +107,18 @@ function WeatherStrip({weather}) {
 	if (weather == null) {
 		return null;
 	}
-	const items = [
-		isNumber(weather.trackTemperature) ? `Track ${weather.trackTemperature} °C` : null,
-		isNumber(weather.airTemperature) ? `Air ${weather.airTemperature} °C` : null,
-		isNumber(weather.windSpeed) ? `Wind ${weather.windSpeed} m/s` : null
-	].filter(item => item != null);
 	return (
 		<span className="weather">
-			{items.join(' · ')}
-			{weather.rainfall === true && <span className="rain" role="img" aria-label="Rain"> ☂ Rain</span>}
+			<WeatherItem label="Track" value={weather.trackTemperature} unit="°C"/>
+			<WeatherItem label="Air" value={weather.airTemperature} unit="°C"/>
+			<WeatherItem label="Wind" value={weather.windSpeed} unit="m/s"/>
+			{weather.rainfall === true && <span className="rain" role="img" aria-label="Rain">Rain</span>}
 		</span>
 	);
 }
 
 /**
- * The strip above the timing tower: session name, track flag, yellow sectors, the countdown of the
+ * The strip under the top bar: session name, track flag, yellow sectors, the countdown of the
  * qualifying part or the practice session, and the weather.
  *
  * The countdown runs on air time, not on wall time. `clock` is the function `useBroadcastClock`
@@ -138,14 +148,18 @@ export default function SessionHeader({session, summary, clock, status}) {
 
 	return (
 		<header className="session-header">
-			<span className="session-title">{sessionTitle(summary)}</span>
-			<TrackFlag flag={session?.trackFlag}/>
-			{yellowSectors.length > 0 && (
-				<span className="yellow-sectors">Yellow in sector {yellowSectors.join(', ')}</span>
-			)}
-			{countdown?.part != null && <span className="session-part">{countdown.part}</span>}
-			{countdown != null && isNumber(countdown.seconds) && (
-				<span className="session-clock">{formatCountdown(countdown.seconds)}</span>
+			<SessionTitle summary={summary}/>
+			<span className="session-status">
+				<TrackFlag flag={session?.trackFlag}/>
+				{yellowSectors.length > 0 && (
+					<span className="yellow-sectors">Yellow in sector {yellowSectors.join(', ')}</span>
+				)}
+			</span>
+			{countdown != null && (countdown.part != null || isNumber(countdown.seconds)) && (
+				<span className="session-timer">
+					{countdown.part != null && <span className="session-part">{countdown.part}</span>}
+					{isNumber(countdown.seconds) && <span className="session-clock">{formatCountdown(countdown.seconds)}</span>}
+				</span>
 			)}
 			<WeatherStrip weather={session?.weather}/>
 		</header>

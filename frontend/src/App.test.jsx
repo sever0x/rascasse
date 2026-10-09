@@ -7,12 +7,6 @@ import {FakeEventSource} from './testSupport/FakeEventSource.js';
 
 vi.mock('./useLiveSession.js', () => ({useLiveSession: vi.fn()}));
 
-// jsdom measures no width; the mock grid renders its children in place, as DashboardLayout.test does.
-vi.mock('react-grid-layout', () => ({
-	GridLayout: props => <div data-testid="grid">{props.children}</div>,
-	useContainerWidth: () => ({width: 1200, containerRef: {current: null}, mounted: true, measureWidth: () => {}})
-}));
-
 function live(overrides = {}) {
 	return {
 		status: null,

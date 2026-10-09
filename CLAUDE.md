@@ -146,8 +146,11 @@ topics with `SessionListener` (group `serving`), keeps the read-model in Redis b
 Opening a cold session triggers the broadcast over `POST /replay/{key}`. The dashboard paints the REST
 snapshot once, then follows the SSE stream: a snapshot frame per connection, merged frames four times
 a second, a status frame with the playhead. The browser derives no race fact: it picks among the
-fields the frames carry, and runs only the clocks between two frames. The blocks sit in a
-`react-grid-layout` saved in `localStorage` under `f1.layout.v1`.
+fields the frames carry, and runs only the clocks between two frames. The session header is fixed;
+the other blocks tile the screen in columns (`layoutModel.js`): a drag swaps two blocks, inserts one
+above or below another, or opens a column, and a splitter resizes two neighbours, so no move leaves
+a hole or an overlap. The layout is saved in `localStorage` under `f1.layout.v2`. Below 1100 px the
+blocks stack, below 760 px they go under tabs. Every block stays mounted in every arrangement.
 
 Downstream (designed, not built): a distributed broadcast lock for more than one replay instance,
 telemetry charts off `car_data`, Kubernetes and AWS.

@@ -126,7 +126,7 @@ export default function ResultsPanel({results, session, rows}) {
 			{grid.length > 0 && <Grid rows={grid} codes={codes}/>}
 			{(drivers.length > 0 || teams.length > 0) && (
 				<>
-					<h3>{after ? 'Championship after the session' : 'Championship before the session'}</h3>
+					<h3 className="results-heading">{after ? 'Championship after the session' : 'Championship before the session'}</h3>
 					{drivers.length > 0 && (
 						<Standings caption="Drivers' championship" nameHeading="Driver" rows={drivers} after={after}
 							label={row => driverLabel(codes, row.driverNumber)}/>

@@ -2,7 +2,8 @@
  * The blocks of the dashboard and where each one sits until the viewer moves it. Data only: the
  * layout component reads it, and each block claims its id here.
  *
- * `track-map` is reserved for the track map; it has no place in the default layout yet.
+ * The session header is a block of the page but not of the layout: it stays above the panels and
+ * never moves. `track-map` holds a placeholder until the map is built.
  */
 export const BLOCK_IDS = {
 	SESSION_HEADER: 'session-header',
@@ -13,14 +14,51 @@ export const BLOCK_IDS = {
 	TRACK_MAP: 'track-map'
 };
 
-/** Columns of the grid that `DEFAULT_LAYOUT` is laid out on. */
-export const GRID_COLUMNS = 12;
+/** The title on the panel of each block, and on its tab on a phone. */
+export const BLOCK_TITLES = {
+	[BLOCK_IDS.TIMING_TOWER]: 'Timing tower',
+	[BLOCK_IDS.TRACK_MAP]: 'Track map',
+	[BLOCK_IDS.RACE_CONTROL_FEED]: 'Race control',
+	[BLOCK_IDS.TEAM_RADIO]: 'Team radio',
+	[BLOCK_IDS.RESULTS]: 'Results'
+};
 
-/** One `{i, x, y, w, h}` item per block, in `react-grid-layout` grid units. */
-export const DEFAULT_LAYOUT = [
-	{i: BLOCK_IDS.SESSION_HEADER, x: 0, y: 0, w: 12, h: 2},
-	{i: BLOCK_IDS.TIMING_TOWER, x: 0, y: 2, w: 7, h: 16},
-	{i: BLOCK_IDS.RACE_CONTROL_FEED, x: 7, y: 2, w: 5, h: 8},
-	{i: BLOCK_IDS.TEAM_RADIO, x: 7, y: 10, w: 5, h: 4},
-	{i: BLOCK_IDS.RESULTS, x: 7, y: 14, w: 5, h: 4}
+/**
+ * The blocks the layout places, in the order a narrow screen stacks them. The order is also the
+ * order of the panels in the document, which never changes: a moved panel changes its place on
+ * screen, not its place in the tree, so React never mounts it again.
+ */
+export const LAYOUT_BLOCKS = [
+	BLOCK_IDS.TIMING_TOWER,
+	BLOCK_IDS.TRACK_MAP,
+	BLOCK_IDS.RACE_CONTROL_FEED,
+	BLOCK_IDS.TEAM_RADIO,
+	BLOCK_IDS.RESULTS
 ];
+
+/** The most columns the viewer can split the dashboard into. */
+export const MAX_COLUMNS = 3;
+
+/**
+ * Columns from left to right, each a stack of blocks from top to bottom. A `size` is a weight, not a
+ * unit: a column takes its share of the width, a block its share of the column's height.
+ */
+export const DEFAULT_LAYOUT = {
+	columns: [
+		{
+			size: 58,
+			blocks: [
+				{id: BLOCK_IDS.TIMING_TOWER, size: 74},
+				{id: BLOCK_IDS.TEAM_RADIO, size: 26}
+			]
+		},
+		{
+			size: 42,
+			blocks: [
+				{id: BLOCK_IDS.TRACK_MAP, size: 42},
+				{id: BLOCK_IDS.RACE_CONTROL_FEED, size: 34},
+				{id: BLOCK_IDS.RESULTS, size: 24}
+			]
+		}
+	]
+};

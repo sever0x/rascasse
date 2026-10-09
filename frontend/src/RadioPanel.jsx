@@ -98,19 +98,27 @@ export default function RadioPanel({feed, rows}) {
 
 	return (
 		<section className="radio">
-			<button type="button" className="radio-toggle" aria-pressed={heardBefore !== null} onClick={toggleRadio}>
-				{heardBefore === null ? 'Radio on' : 'Radio off'}
-			</button>
+			<div className="radio-bar">
+				<button
+					type="button"
+					className={heardBefore === null ? 'btn btn-small radio-toggle' : 'btn btn-small radio-toggle is-on'}
+					aria-pressed={heardBefore !== null}
+					onClick={toggleRadio}
+				>
+					<span className="btn-icon icon-speaker" aria-hidden="true"/>
+					{heardBefore === null ? 'Radio on' : 'Radio off'}
+				</button>
+				<span className="radio-hint">{heardBefore === null ? 'Off · new clips stay silent' : 'On · new clips play in turn'}</span>
+			</div>
 			{onAir !== null && (
-				<div className="radio-overlay" role="status">
+				<div className="radio-overlay" role="status" style={{'--team': colourOf(onAirDriver)}}>
 					<span className="radio-label">TEAM RADIO</span>
+					<span className="radio-wave" aria-hidden="true"><i/><i/><i/><i/></span>
 					<strong style={{color: colourOf(onAirDriver)}}>{onAirDriver?.code ?? onAir.driverNumbers[0]}</strong>
 					{' '}
-					<span style={{color: colourOf(onAirDriver)}}>{onAirDriver?.fullName ?? ''}</span>
-					<div className="radio-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100}
-						aria-valuenow={percent}
-						style={{height: 4, background: '#333'}}>
-						<div style={{width: `${percent}%`, height: '100%', background: colourOf(onAirDriver)}}/>
+					<span className="radio-name" style={{color: colourOf(onAirDriver)}}>{onAirDriver?.fullName ?? ''}</span>
+					<div className="radio-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+						<div className="radio-progress-fill" style={{width: `${percent}%`, background: colourOf(onAirDriver)}}/>
 					</div>
 				</div>
 			)}
@@ -120,18 +128,18 @@ export default function RadioPanel({feed, rows}) {
 					const code = driver?.code ?? clip.driverNumbers[0];
 					const time = clockOf(clip.eventTime);
 					return (
-						<li key={clip.id} className={clip.id === onAirId ? 'on-air' : undefined}>
-							<strong style={{color: colourOf(driver)}}>{code}</strong>
-							{' '}
-							<time dateTime={clip.eventTime}>{time}</time>
-							{' '}
-							<button type="button" aria-label={`Play ${code} ${time}`} onClick={() => play(clip)}>
-								▶
+						<li key={clip.id} className={clip.id === onAirId ? 'radio-clip on-air' : 'radio-clip'} style={{'--team': colourOf(driver)}}>
+							<button type="button" className="radio-play" aria-label={`Play ${code} ${time}`} onClick={() => play(clip)}>
+								<span className="icon-play" aria-hidden="true"/>
 							</button>
+							<strong style={{color: colourOf(driver)}}>{code}</strong>
+							<span className="radio-clip-name">{driver?.fullName ?? ''}</span>
+							<time dateTime={clip.eventTime}>{time}</time>
 						</li>
 					);
 				})}
 			</ul>
+			{clips.length === 0 && <p className="empty-note">No team radio yet</p>}
 			<audio ref={audioRef} preload="none" onEnded={() => onAirId !== null && finish(onAirId)}
 				onError={() => onAirId !== null && finish(onAirId)} onTimeUpdate={trackProgress}/>
 		</section>
