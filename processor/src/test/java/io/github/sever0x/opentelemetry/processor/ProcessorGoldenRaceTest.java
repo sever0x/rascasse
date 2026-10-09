@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -126,6 +127,87 @@ class ProcessorGoldenRaceTest extends AbstractTopologyTest {
 					assertThat(row.tyre()).isNotNull();
 					assertThat(row.tyreAge()).isNotNull().isGreaterThanOrEqualTo(0);
 				});
+	}
+
+	@Test
+	void driverOneChangesToIntermediatesAtTheStartOfTheOutLap() {
+		List<EnrichedRow> rows = rowsOf(1);
+
+		EnrichedRow firstIntermediate = rows.stream().filter(row -> "INTERMEDIATE".equals(row.tyre())).findFirst().orElseThrow();
+		assertThat(firstIntermediate.eventTime()).isEqualTo(Instant.parse("2023-05-28T14:15:42.427Z"));
+		assertThat(firstIntermediate.lapNumber()).isEqualTo(56);
+
+		assertThat(lastOnLap(rows, 55)).extracting(EnrichedRow::tyre, EnrichedRow::tyreAge).containsExactly("MEDIUM", 54);
+		assertThat(lastOnLap(rows, 56)).extracting(EnrichedRow::tyre, EnrichedRow::tyreAge).containsExactly("INTERMEDIATE", 0);
+		assertThat(lastOnLap(rows, 57)).extracting(EnrichedRow::tyre, EnrichedRow::tyreAge).containsExactly("INTERMEDIATE", 1);
+	}
+
+	@Test
+	void driverElevenChangesTyreOnEveryOutLapAndIsOneLapOldOnLapThirtyFive() {
+		List<EnrichedRow> rows = rowsOf(11);
+
+		List<String> changes = new ArrayList<>();
+		String tyre = null;
+		for (EnrichedRow row : rows) {
+			if (tyre != null && !tyre.equals(row.tyre())) {
+				changes.add(row.lapNumber() + ":" + row.tyre());
+			}
+			tyre = row.tyre();
+		}
+		assertThat(changes).containsExactly("2:HARD", "35:MEDIUM", "54:INTERMEDIATE", "58:WET", "71:INTERMEDIATE");
+
+		assertThat(lastOnLap(rows, 2)).extracting(EnrichedRow::tyre, EnrichedRow::tyreAge).containsExactly("HARD", 0);
+		assertThat(lastOnLap(rows, 35)).extracting(EnrichedRow::tyre, EnrichedRow::tyreAge).containsExactly("MEDIUM", 1);
+	}
+
+	@Test
+	void driverFortyFourOnLapThirtyFourShowsAllOfLapThirtyThree() {
+		// The fastest lap of the race comes out whole, on the record that opens the lap after it.
+		EnrichedRow row = rowsOf(44).stream()
+				.filter(candidate -> candidate.lapNumber() != null && candidate.lapNumber() == 34)
+				.findFirst().orElseThrow();
+
+		assertThat(row.lastLap()).isEqualTo("1:15.650");
+		assertThat(row).extracting(EnrichedRow::sector1, EnrichedRow::sector2, EnrichedRow::sector3)
+				.containsExactly("19.760", "35.647", "20.243");
+		assertThat(row).extracting(EnrichedRow::i1Speed, EnrichedRow::i2Speed, EnrichedRow::stSpeed)
+				.containsExactly(209, 193, 280);
+		assertThat(row.segments1()).containsExactly(2049, 2049, 2048, 2049, 2049, 2051);
+	}
+
+	@Test
+	void everySectorShownBelongsToTheLapBefore() {
+		List<JsonNode> laps = FixtureRace.read(SESSION_KEY, "laps");
+		int checked = 0;
+
+		for (EnrichedRow row : output) {
+			if (row.sector1() == null || row.lapNumber() == null) {
+				continue;
+			}
+			JsonNode previous = FixtureRace.lapOf(laps, row.driverNumber(), row.lapNumber() - 1).orElseThrow();
+			assertThat(row.sector1())
+					.describedAs("driver %d, lap %d", row.driverNumber(), row.lapNumber())
+					.isEqualTo(String.format(java.util.Locale.ROOT, "%.3f", previous.get("duration_sector_1").doubleValue()));
+			checked++;
+		}
+
+		assertThat(checked).isGreaterThan(1000);
+	}
+
+	@Test
+	void pitStopsOfTheFinishedRaceAddUpToThirtySeven() {
+		// One stop for every stint after the first: 37 in the race.
+		List<Integer> pitStops = finalRows().values().stream().map(EnrichedRow::pitStops).toList();
+		assertThat(pitStops).doesNotContainNull();
+		assertThat(pitStops.stream().mapToInt(Integer::intValue).sum()).isEqualTo(37);
+	}
+
+	private List<EnrichedRow> rowsOf(int driverNumber) {
+		return output.stream().filter(row -> row.driverNumber() == driverNumber).toList();
+	}
+
+	private static EnrichedRow lastOnLap(List<EnrichedRow> rows, int lapNumber) {
+		return rows.stream().filter(row -> row.lapNumber() != null && row.lapNumber() == lapNumber).reduce((first, second) -> second).orElseThrow();
 	}
 
 	private Map<Integer, EnrichedRow> finalRows() {

@@ -1,10 +1,9 @@
 package io.github.sever0x.opentelemetry.processor;
 
-import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.processor.properties.ProcessorProperties;
-import io.github.sever0x.opentelemetry.processor.topology.LeaderboardTopology;
+import io.github.sever0x.opentelemetry.processor.topology.ProcessorTopology;
+import io.github.sever0x.opentelemetry.processor.topology.RawSources;
 import org.apache.kafka.streams.StreamsBuilder;
-import org.apache.kafka.streams.kstream.KStream;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -20,8 +19,9 @@ public class ProcessorApplication {
 		SpringApplication.run(ProcessorApplication.class, args);
 	}
 
+	/** Builds the topology once, on the builder Spring hands to Kafka Streams. */
 	@Bean
-	public KStream<String, EnrichedRow> leaderboardEnrichedStream(StreamsBuilder streamsBuilder, ProcessorProperties properties) {
-		return LeaderboardTopology.define(streamsBuilder, properties);
+	public RawSources rawSources(StreamsBuilder streamsBuilder, ProcessorProperties properties) {
+		return ProcessorTopology.define(streamsBuilder, properties);
 	}
 }

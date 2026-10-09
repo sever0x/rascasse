@@ -1,10 +1,11 @@
 package io.github.sever0x.opentelemetry.serving.web;
 
-import io.github.sever0x.opentelemetry.event.EnrichedRow;
+import io.github.sever0x.opentelemetry.serving.properties.ServingProperties;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastPhase;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastState;
 import io.github.sever0x.opentelemetry.serving.replay.ReplayLauncher;
 import io.github.sever0x.opentelemetry.serving.store.LeaderboardStore;
+import io.github.sever0x.opentelemetry.serving.store.SessionStore;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,16 +24,20 @@ import java.util.Optional;
 public class LeaderboardController {
 
 	private final LeaderboardStore store;
+	private final SessionStore sessionStore;
 	private final SessionCatalog sessionCatalog;
 	private final ReplayLauncher replayLauncher;
 	private final LeaderboardStream stream;
+	private final int feedSnapshotSize;
 
-	public LeaderboardController(LeaderboardStore store, SessionCatalog sessionCatalog, ReplayLauncher replayLauncher,
-			LeaderboardStream stream) {
+	public LeaderboardController(LeaderboardStore store, SessionStore sessionStore, SessionCatalog sessionCatalog,
+			ReplayLauncher replayLauncher, LeaderboardStream stream, ServingProperties properties) {
 		this.store = store;
+		this.sessionStore = sessionStore;
 		this.sessionCatalog = sessionCatalog;
 		this.replayLauncher = replayLauncher;
 		this.stream = stream;
+		this.feedSnapshotSize = properties.getStream().getFeedSnapshotSize();
 	}
 
 	@GetMapping
@@ -61,18 +66,17 @@ public class LeaderboardController {
 	 */
 	@GetMapping("/{sessionKey}/leaderboard")
 	public LeaderboardResponse leaderboard(@PathVariable long sessionKey) {
-		List<EnrichedRow> rows = store.snapshot(sessionKey);
 		Optional<BroadcastState> state = replayLauncher.state(sessionKey);
 		if (state.isEmpty()) {
-			return new LeaderboardResponse(BroadcastStatus.UNAVAILABLE, rows);
+			return read(sessionKey, BroadcastStatus.UNAVAILABLE);
 		}
 		BroadcastPhase phase = state.get().phase();
 		if (phase == BroadcastPhase.IDLE) {
 			requireReplayable(sessionKey);
 			BroadcastStatus status = replayLauncher.trigger(sessionKey) ? BroadcastStatus.STARTING : BroadcastStatus.UNAVAILABLE;
-			return new LeaderboardResponse(status, rows);
+			return read(sessionKey, status);
 		}
-		return new LeaderboardResponse(BroadcastStatus.of(phase), rows);
+		return read(sessionKey, BroadcastStatus.of(phase));
 	}
 
 	/**
@@ -98,8 +102,7 @@ public class LeaderboardController {
 	public ResponseEntity<LeaderboardResponse> restart(@PathVariable long sessionKey) {
 		requireReplayable(sessionKey);
 		if (!replayLauncher.stop(sessionKey)) {
-			return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-					.body(new LeaderboardResponse(BroadcastStatus.UNAVAILABLE, store.snapshot(sessionKey)));
+			return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(read(sessionKey, BroadcastStatus.UNAVAILABLE));
 		}
 		store.resetSession(sessionKey);
 		// Open connections are told at once, rather than finding out when the new run's first row
@@ -107,9 +110,18 @@ public class LeaderboardController {
 		stream.onReset(sessionKey);
 		if (!replayLauncher.start(sessionKey)) {
 			return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-					.body(new LeaderboardResponse(BroadcastStatus.UNAVAILABLE, List.of()));
+					.body(LeaderboardResponse.empty(BroadcastStatus.UNAVAILABLE));
 		}
-		return ResponseEntity.accepted().body(new LeaderboardResponse(BroadcastStatus.STARTING, List.of()));
+		return ResponseEntity.accepted().body(LeaderboardResponse.empty(BroadcastStatus.STARTING));
+	}
+
+	/**
+	 * Everything the read-model holds for the session. Results are there only once the broadcast
+	 * finished: replay sends them after the last timeline record, so before that no store holds any.
+	 */
+	private LeaderboardResponse read(long sessionKey, BroadcastStatus status) {
+		return new LeaderboardResponse(status, store.snapshot(sessionKey), sessionStore.state(sessionKey).orElse(null),
+				sessionStore.feedSnapshot(sessionKey, feedSnapshotSize), sessionStore.results(sessionKey).orElse(null));
 	}
 
 	/**

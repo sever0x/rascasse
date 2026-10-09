@@ -1,6 +1,7 @@
 package io.github.sever0x.opentelemetry.processor;
 
 import io.github.sever0x.opentelemetry.event.EnrichedRow;
+import io.github.sever0x.opentelemetry.event.RawEvent;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -57,8 +58,8 @@ class TyreAgeTest extends AbstractTopologyTest {
 
 	@Test
 	void twoStintsOnTheSameLapConvergeOnTheHigherNumberWhicheverArrivesFirst() {
-		// Driver 11 of the race has stint 1 (MEDIUM, laps 1-1) and stint 2 (HARD, laps 1-34), both
-		// resolved to the same instant, so the order they arrive in is not defined.
+		// Two stints that cannot be joined to a lap both take the session start, so the order they
+		// arrive in is not defined. The pair here is driver 11's first two stints of the race.
 		stints.pipeInput("11", RawEvents.stints(SESSION_KEY, RUN, 11, RUN.plusSeconds(1), 1, 1, 1, "MEDIUM", 0));
 		stints.pipeInput("11", RawEvents.stints(SESSION_KEY, RUN, 11, RUN.plusSeconds(1), 2, 1, 34, "HARD", 0));
 		assertThat(leaderboard.readValuesToList().getLast().tyre()).isEqualTo("HARD");
@@ -67,6 +68,79 @@ class TyreAgeTest extends AbstractTopologyTest {
 		stints.pipeInput("31", RawEvents.stints(SESSION_KEY, RUN, 31, RUN.plusSeconds(1), 1, 1, 1, "MEDIUM", 0));
 
 		assertThat(leaderboard.readValuesToList().getLast().tyre()).isEqualTo("HARD");
+	}
+
+	@Test
+	void tyreAgeUsesLapStartPlusOneForStintsAfterTheFirst() {
+		// Monaco 2023, driver 1: lap 55 is the in-lap, lap 56 the out-lap on intermediates. The stint
+		// and the out-lap share an instant, so both arrival orders are played: driver 1 gets the lap
+		// first, driver 101 the stint first.
+		Instant lap56 = Instant.parse("2023-05-28T14:15:42.427Z");
+		for (int driver : new int[] {1, 101}) {
+			String key = String.valueOf(driver);
+			stints.pipeInput(key, RawEvents.stints(SESSION_KEY, RUN, driver, RUN.plusSeconds(1), 1, 1, 55, "MEDIUM", 0));
+			laps.pipeInput(key, RawEvents.laps(SESSION_KEY, RUN, driver, RUN.plusSeconds(2), 1, 84.594));
+			laps.pipeInput(key, RawEvents.laps(SESSION_KEY, RUN, driver, Instant.parse("2023-05-28T14:13:31.804Z"), 55, 130.567));
+			assertThat(leaderboard.readValuesToList().getLast())
+					.extracting(EnrichedRow::lapNumber, EnrichedRow::tyre, EnrichedRow::tyreAge)
+					.containsExactly(55, "MEDIUM", 54);
+
+			RawEvent outLap = RawEvents.laps(SESSION_KEY, RUN, driver, lap56, 56, 106.131);
+			RawEvent stint = RawEvents.stints(SESSION_KEY, RUN, driver, lap56, 2, 55, 78, "INTERMEDIATE", 0);
+			if (driver == 1) {
+				laps.pipeInput(key, outLap);
+				stints.pipeInput(key, stint);
+			} else {
+				stints.pipeInput(key, stint);
+				laps.pipeInput(key, outLap);
+			}
+			assertThat(leaderboard.readValuesToList().getLast())
+					.describedAs("driver %d", driver)
+					.extracting(EnrichedRow::lapNumber, EnrichedRow::tyre, EnrichedRow::tyreAge)
+					.containsExactly(56, "INTERMEDIATE", 0);
+
+			laps.pipeInput(key, RawEvents.laps(SESSION_KEY, RUN, driver, Instant.parse("2023-05-28T14:17:28.597Z"), 57, 103.464));
+			assertThat(leaderboard.readValue())
+					.extracting(EnrichedRow::lapNumber, EnrichedRow::tyre, EnrichedRow::tyreAge)
+					.containsExactly(57, "INTERMEDIATE", 1);
+		}
+	}
+
+	@Test
+	void driverElevenTyreAgeAtLapThirtyFiveIsOne() {
+		// Monaco 2023, driver 11: stint 1 and stint 2 both have lap_start 1, so lap 2 is the out-lap
+		// on hards. Stint 3 has lap_start 34 and a used set, one lap old when fitted.
+		stints.pipeInput("11", RawEvents.stints(SESSION_KEY, RUN, 11, Instant.parse("2023-05-28T13:03:03.926Z"), 1, 1, 1, "MEDIUM", 0));
+		laps.pipeInput("11", RawEvents.laps(SESSION_KEY, RUN, 11, Instant.parse("2023-05-28T13:03:03.926Z"), 1, 118.53));
+		laps.pipeInput("11", RawEvents.laps(SESSION_KEY, RUN, 11, Instant.parse("2023-05-28T13:05:02.455Z"), 2, 79.704));
+		stints.pipeInput("11", RawEvents.stints(SESSION_KEY, RUN, 11, Instant.parse("2023-05-28T13:05:02.455Z"), 2, 1, 34, "HARD", 0));
+		assertThat(leaderboard.readValuesToList().getLast())
+				.extracting(EnrichedRow::lapNumber, EnrichedRow::tyre, EnrichedRow::tyreAge)
+				.containsExactly(2, "HARD", 0);
+
+		laps.pipeInput("11", RawEvents.laps(SESSION_KEY, RUN, 11, Instant.parse("2023-05-28T13:47:12.395Z"), 34, 106.451));
+		assertThat(leaderboard.readValue().tyreAge()).isEqualTo(32);
+
+		laps.pipeInput("11", RawEvents.laps(SESSION_KEY, RUN, 11, Instant.parse("2023-05-28T13:48:58.877Z"), 35, 79.581));
+		stints.pipeInput("11", RawEvents.stints(SESSION_KEY, RUN, 11, Instant.parse("2023-05-28T13:48:58.877Z"), 3, 34, 53, "MEDIUM", 1));
+		assertThat(leaderboard.readValuesToList().getLast())
+				.extracting(EnrichedRow::lapNumber, EnrichedRow::tyre, EnrichedRow::tyreAge)
+				.containsExactly(35, "MEDIUM", 1);
+
+		laps.pipeInput("11", RawEvents.laps(SESSION_KEY, RUN, 11, Instant.parse("2023-05-28T13:50:18.458Z"), 36, 80.0));
+		assertThat(leaderboard.readValue().tyreAge()).isEqualTo(2);
+	}
+
+	@Test
+	void firstStintFormulaIsUnchanged() {
+		stints.pipeInput("1", RawEvents.stints(SESSION_KEY, RUN, 1, RUN.plusSeconds(1), 1, 1, 55, "MEDIUM", 0));
+		laps.pipeInput("1", RawEvents.laps(SESSION_KEY, RUN, 1, RUN.plusSeconds(2), 1, 84.594));
+		laps.pipeInput("1", RawEvents.laps(SESSION_KEY, RUN, 1, RUN.plusSeconds(90), 2, 79.367));
+		laps.pipeInput("1", RawEvents.laps(SESSION_KEY, RUN, 1, RUN.plusSeconds(900), 10, 79.0));
+
+		assertThat(leaderboard.readValuesToList())
+				.extracting(EnrichedRow::tyreAge)
+				.containsExactly(0, 0, 1, 9);
 	}
 
 	@Test

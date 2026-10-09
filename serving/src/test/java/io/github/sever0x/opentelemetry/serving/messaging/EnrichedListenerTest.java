@@ -73,7 +73,8 @@ class EnrichedListenerTest {
 
 	private static EnrichedRow row() {
 		return new EnrichedRow(9094, 1, RUN, 1, RUN,
-				"VER", "Max Verstappen", "Red Bull Racing", "#3671C6", 1, 0, null, null, null, null, null);
+				"VER", "Max Verstappen", "Red Bull Racing", "#3671C6", 1, 0, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 	}
 
 	private static final class RecordingStore implements LeaderboardStore {

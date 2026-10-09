@@ -15,10 +15,12 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -28,48 +30,68 @@ import java.util.zip.GZIPInputStream;
  * <p>The fixtures under {@code fixtures/<sessionKey>/} are copies of the archive's own gzipped JSONL,
  * because the archive itself is not in git. Ordering follows replay: the roster first, as the static
  * snapshot fired before the timeline, then every timeseries record by its own event time. A stint
- * takes the start of the lap it opens, as {@code StintTimeResolver} resolves it; a lap with no start
- * takes the session start, as the reader does.
+ * takes the time {@code StintTimeResolver} gives it: the first stint the start of {@code lap_start},
+ * a later one the start of the lap after it, else the end of {@code lap_start}, else its start, and
+ * the session start when no lap joins. A lap with no start takes the session start, as the reader
+ * does.
  *
  * <p>One thing here is not the broadcast: records sharing an instant keep the order of the files,
  * while the merge in replay orders them by a heap and so may hand them over the other way round.
- * Nothing in the row depends on that order - the two stints a driver can open on lap 1 converge on
- * the higher stint number either way, which {@code TyreAgeTest} pins.
+ * Nothing in the row depends on that order - a later stint and its out-lap share an instant and
+ * leave the same row either way, which {@code TyreAgeTest} pins.
  */
 final class FixtureRace {
 
 	private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
+	/**
+	 * The order the timeline streams are read in, which is the order records sharing an instant keep:
+	 * race control and weather before laps, as in the session fold's own tests.
+	 */
+	private static final List<StreamType> TIMELINE_ORDER = List.of(StreamType.POSITION, StreamType.INTERVALS,
+			StreamType.RACE_CONTROL, StreamType.WEATHER, StreamType.LAPS, StreamType.STINTS, StreamType.OVERTAKES,
+			StreamType.TEAM_RADIO);
+
 	private FixtureRace() {
 	}
 
-	/** Every record of the session, in the order the broadcast would send them. */
+	/** Every record of the session's row streams, in the order the broadcast would send them. */
 	static List<RawEvent> events(long sessionKey, Instant runId, Instant sessionStart, boolean withIntervals) {
-		List<JsonNode> roster = read(sessionKey, "drivers");
-		List<JsonNode> positions = read(sessionKey, "position");
-		List<JsonNode> laps = read(sessionKey, "laps");
-		List<JsonNode> stints = read(sessionKey, "stints");
-		List<JsonNode> intervals = withIntervals ? read(sessionKey, "intervals") : List.of();
+		Set<StreamType> streams = EnumSet.of(StreamType.DRIVERS, StreamType.POSITION, StreamType.LAPS, StreamType.STINTS);
+		if (withIntervals) {
+			streams.add(StreamType.INTERVALS);
+		}
+		return events(sessionKey, runId, sessionStart, streams);
+	}
 
-		List<RawEvent> events = new ArrayList<>(roster.size() + positions.size() + laps.size() + stints.size() + intervals.size());
-		for (JsonNode driver : roster) {
-			events.add(RawEvent.of(sessionKey, runId, StreamType.DRIVERS, sessionStart, driver));
+	/**
+	 * Every record of {@code streams}, in the order the broadcast would send them: the roster first,
+	 * then the timeline by event time. The streams that follow the timeline are not part of it - see
+	 * {@link #afterTimeline}.
+	 */
+	static List<RawEvent> events(long sessionKey, Instant runId, Instant sessionStart, Set<StreamType> streams) {
+		List<RawEvent> events = new ArrayList<>();
+		if (streams.contains(StreamType.DRIVERS)) {
+			for (JsonNode driver : read(sessionKey, "drivers")) {
+				events.add(RawEvent.of(sessionKey, runId, StreamType.DRIVERS, sessionStart, driver));
+			}
 		}
 
 		List<RawEvent> timeseries = new ArrayList<>();
-		for (JsonNode position : positions) {
-			timeseries.add(RawEvent.of(sessionKey, runId, StreamType.POSITION, timeOf(position, "date", sessionStart), position));
-		}
-		for (JsonNode interval : intervals) {
-			timeseries.add(RawEvent.of(sessionKey, runId, StreamType.INTERVALS, timeOf(interval, "date", sessionStart), interval));
-		}
-		for (JsonNode lap : laps) {
-			timeseries.add(RawEvent.of(sessionKey, runId, StreamType.LAPS, timeOf(lap, "date_start", sessionStart), lap));
-		}
-		Map<String, Instant> lapStarts = lapStarts(laps, sessionStart);
-		for (JsonNode stint : stints) {
-			Instant at = lapStarts.getOrDefault(stint.get("driver_number").asInt() + ":" + stint.get("lap_start").asInt(), sessionStart);
-			timeseries.add(RawEvent.of(sessionKey, runId, StreamType.STINTS, at, stint));
+		for (StreamType type : TIMELINE_ORDER) {
+			if (!streams.contains(type)) {
+				continue;
+			}
+			if (type == StreamType.STINTS) {
+				Map<String, JsonNode> lapsByKey = lapsWithStart(read(sessionKey, "laps"));
+				for (JsonNode stint : read(sessionKey, "stints")) {
+					timeseries.add(RawEvent.of(sessionKey, runId, StreamType.STINTS, stintTime(lapsByKey, stint, sessionStart), stint));
+				}
+				continue;
+			}
+			for (JsonNode record : read(sessionKey, type.id())) {
+				timeseries.add(RawEvent.of(sessionKey, runId, type, timeOf(record, type.timestampField(), sessionStart), record));
+			}
 		}
 
 		// A stable sort, so records sharing an instant keep the order of the files. See the note on
@@ -77,6 +99,27 @@ final class FixtureRace {
 		timeseries.sort(Comparator.comparing(RawEvent::eventTime));
 		events.addAll(timeseries);
 		return events;
+	}
+
+	/**
+	 * The records replay sends once the timeline has run out - the results, the grid and the
+	 * standings the fixtures hold for this session - stamped with the last moment of the timeline.
+	 */
+	static List<RawEvent> afterTimeline(long sessionKey, Instant runId, Instant lastTimelineMoment) {
+		List<RawEvent> events = new ArrayList<>();
+		for (StreamType type : StreamType.values()) {
+			if (type.release() == StreamType.Release.AFTER_TIMELINE && has(sessionKey, type.id())) {
+				for (JsonNode record : read(sessionKey, type.id())) {
+					events.add(RawEvent.of(sessionKey, runId, type, lastTimelineMoment, record));
+				}
+			}
+		}
+		return events;
+	}
+
+	/** Whether the fixtures hold a copy of this stream of this session. */
+	static boolean has(long sessionKey, String stream) {
+		return FixtureRace.class.getClassLoader().getResource("fixtures/" + sessionKey + "/" + stream + ".jsonl.gz") != null;
 	}
 
 	/** The parsed records of one stream of one session, in file order. */
@@ -109,13 +152,33 @@ final class FixtureRace {
 				.findFirst();
 	}
 
-	private static Map<String, Instant> lapStarts(List<JsonNode> laps, Instant sessionStart) {
-		Map<String, Instant> starts = new HashMap<>();
+	/** {@code "<driver>:<lap>"} to the lap record, for laps that carry a start; the first one wins. */
+	private static Map<String, JsonNode> lapsWithStart(List<JsonNode> laps) {
+		Map<String, JsonNode> byKey = new HashMap<>();
 		for (JsonNode lap : laps) {
-			String key = lap.get("driver_number").asInt() + ":" + lap.get("lap_number").asInt();
-			starts.putIfAbsent(key, timeOf(lap, "date_start", sessionStart));
+			JsonNode start = lap.get("date_start");
+			if (start != null && !start.isNull()) {
+				byKey.putIfAbsent(lap.get("driver_number").asInt() + ":" + lap.get("lap_number").asInt(), lap);
+			}
 		}
-		return starts;
+		return byKey;
+	}
+
+	private static Instant stintTime(Map<String, JsonNode> lapsByKey, JsonNode stint, Instant sessionStart) {
+		int driver = stint.get("driver_number").asInt();
+		int lapStart = stint.get("lap_start").asInt();
+		JsonNode inLap = lapsByKey.get(driver + ":" + lapStart);
+		if (stint.get("stint_number").asInt() > 1) {
+			JsonNode outLap = lapsByKey.get(driver + ":" + (lapStart + 1));
+			if (outLap != null) {
+				return timeOf(outLap, "date_start", sessionStart);
+			}
+			JsonNode duration = inLap == null ? null : inLap.get("lap_duration");
+			if (duration != null && duration.isNumber()) {
+				return timeOf(inLap, "date_start", sessionStart).plusMillis(Math.round(duration.doubleValue() * 1000));
+			}
+		}
+		return inLap != null ? timeOf(inLap, "date_start", sessionStart) : sessionStart;
 	}
 
 	private static Instant timeOf(JsonNode record, String field, Instant fallback) {

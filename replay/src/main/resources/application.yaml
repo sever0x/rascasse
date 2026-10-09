@@ -22,6 +22,9 @@ replay:
   # The normal path is now the REST trigger from serving; booting straight into a broadcast stays
   # available as a dev mode (`--replay.autorun=true`) for running the stream plane on its own.
   autorun: false
+  # car_data and location: about a million records a race that nothing downstream reads yet.
+  # `--replay.telemetry=true` puts them back into the merge.
+  telemetry: false
 
 logging:
   file:

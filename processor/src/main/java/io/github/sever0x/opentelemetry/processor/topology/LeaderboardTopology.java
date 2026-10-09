@@ -11,7 +11,6 @@ import io.github.sever0x.opentelemetry.processor.state.Payloads;
 import org.apache.kafka.common.serialization.Serde;
 import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.streams.StreamsBuilder;
-import org.apache.kafka.streams.kstream.Consumed;
 import org.apache.kafka.streams.kstream.KStream;
 import org.apache.kafka.streams.kstream.Produced;
 import org.apache.kafka.streams.kstream.Repartitioned;
@@ -27,7 +26,8 @@ import java.util.Map;
 /**
  * Builds the topology: the driver-keyed streams {@code position}, {@code intervals}, {@code laps} and
  * {@code stints}, merged with a repartitioned {@code drivers.raw}, joined by {@link EnrichProcessor}
- * against the {@code driver-state} store, out to {@code leaderboard.enriched}.
+ * against the {@code driver-state} store, out to {@code leaderboard.enriched}. The sources come from
+ * {@link RawSources}, which the session branch shares.
  *
  * <p>{@code drivers} is re-keyed to the driver number as a string, matching {@code position.raw}'s own
  * key, so the two land on the same partition ({@code Serdes.String()} produces the same bytes as the
@@ -44,19 +44,17 @@ public final class LeaderboardTopology {
 	private LeaderboardTopology() {
 	}
 
-	public static KStream<String, EnrichedRow> define(StreamsBuilder builder, ProcessorProperties properties) {
+	public static KStream<String, EnrichedRow> define(StreamsBuilder builder, RawSources sources, ProcessorProperties properties) {
 		Serde<RawEvent> rawEventSerde = ProcessorSerdes.rawEvent();
 
 		builder.addStateStore(driverStateStoreBuilder(properties));
 
-		Consumed<String, RawEvent> rawConsumed = Consumed.with(Serdes.String(), rawEventSerde);
-		KStream<String, RawEvent> position = builder.stream(StreamType.POSITION.topic(), rawConsumed);
-		KStream<String, RawEvent> intervals = builder.stream(StreamType.INTERVALS.topic(), rawConsumed);
-		KStream<String, RawEvent> laps = builder.stream(StreamType.LAPS.topic(), rawConsumed);
-		KStream<String, RawEvent> stints = builder.stream(StreamType.STINTS.topic(), rawConsumed);
+		KStream<String, RawEvent> position = sources.stream(StreamType.POSITION);
+		KStream<String, RawEvent> intervals = sources.stream(StreamType.INTERVALS);
+		KStream<String, RawEvent> laps = sources.stream(StreamType.LAPS);
+		KStream<String, RawEvent> stints = sources.stream(StreamType.STINTS);
 
-		KStream<String, RawEvent> roster = builder
-				.stream(StreamType.DRIVERS.topic(), rawConsumed)
+		KStream<String, RawEvent> roster = sources.stream(StreamType.DRIVERS)
 				// Dropped before the re-key, not inside the processor: the key selector runs first, and
 				// a record with no readable driver number has no key to be re-partitioned under. An
 				// exception here would reach processing.exception.handler and kill the stream thread.

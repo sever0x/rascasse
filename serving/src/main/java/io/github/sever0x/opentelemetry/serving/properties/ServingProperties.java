@@ -1,10 +1,13 @@
 package io.github.sever0x.opentelemetry.serving.properties;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 
 @Validated
 @ConfigurationProperties(prefix = "serving")
@@ -23,6 +26,8 @@ public class ServingProperties {
 
 	private final Stream stream = new Stream();
 
+	private final Sessions sessions = new Sessions();
+
 	public String getBucket() {
 		return bucket;
 	}
@@ -37,6 +42,10 @@ public class ServingProperties {
 
 	public Stream getStream() {
 		return stream;
+	}
+
+	public Sessions getSessions() {
+		return sessions;
 	}
 
 	/** Where the broadcast trigger lives and how long a viewer's request may wait on it. */
@@ -115,6 +124,10 @@ public class ServingProperties {
 		/** Off in a test that calls {@code tick()} itself, so nothing else ticks it concurrently. */
 		private boolean schedulerEnabled = true;
 
+		/** How many of the latest feed events a snapshot carries. */
+		@Positive
+		private int feedSnapshotSize = 100;
+
 		public Duration getTickInterval() {
 			return tickInterval;
 		}
@@ -153,6 +166,32 @@ public class ServingProperties {
 
 		public void setSchedulerEnabled(boolean schedulerEnabled) {
 			this.schedulerEnabled = schedulerEnabled;
+		}
+
+		public int getFeedSnapshotSize() {
+			return feedSnapshotSize;
+		}
+
+		public void setFeedSnapshotSize(int feedSnapshotSize) {
+			this.feedSnapshotSize = feedSnapshotSize;
+		}
+	}
+
+	/** Facts about a session the archive does not carry. */
+	public static class Sessions {
+
+		/**
+		 * Planned race distance by session key. The data cannot give it: a lapped car's lap counted
+		 * after the leader finished makes the highest lap number one more than the distance.
+		 */
+		private Map<Long, Integer> scheduledLaps = new HashMap<>();
+
+		public Map<Long, Integer> getScheduledLaps() {
+			return scheduledLaps;
+		}
+
+		public void setScheduledLaps(Map<Long, Integer> scheduledLaps) {
+			this.scheduledLaps = scheduledLaps;
 		}
 	}
 }

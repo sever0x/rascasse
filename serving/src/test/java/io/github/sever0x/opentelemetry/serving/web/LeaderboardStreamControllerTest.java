@@ -5,6 +5,7 @@ import io.github.sever0x.opentelemetry.serving.replay.BroadcastPhase;
 import io.github.sever0x.opentelemetry.serving.replay.BroadcastState;
 import io.github.sever0x.opentelemetry.serving.replay.ReplayLauncher;
 import io.github.sever0x.opentelemetry.serving.store.LeaderboardStore;
+import io.github.sever0x.opentelemetry.serving.store.SessionStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -13,6 +14,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -60,6 +62,9 @@ class LeaderboardStreamControllerTest {
 	private LeaderboardStore store;
 
 	@MockitoBean
+	private SessionStore sessionStore;
+
+	@MockitoBean
 	private ReplayLauncher replayLauncher;
 
 	@MockitoBean
@@ -69,7 +74,7 @@ class LeaderboardStreamControllerTest {
 	void theFirstLinesAreTheRetryHintAndTheSnapshot() throws Exception {
 		when(sessionCatalog.isReplayable(SESSION)).thenReturn(true);
 		when(store.snapshot(SESSION)).thenReturn(List.of(row(1, 1)));
-		when(replayLauncher.state(anyLong())).thenReturn(Optional.of(new BroadcastState(BroadcastPhase.RUNNING, RUN, null)));
+		when(replayLauncher.state(anyLong())).thenReturn(Optional.of(new BroadcastState(BroadcastPhase.RUNNING, RUN, null, null, 25, false)));
 
 		List<String> lines = read(Duration.ofSeconds(2), () -> {
 		});
@@ -93,7 +98,7 @@ class LeaderboardStreamControllerTest {
 	void theStreamStaysOpenAfterAFinishedStatus() throws Exception {
 		when(sessionCatalog.isReplayable(SESSION)).thenReturn(true);
 		when(store.snapshot(SESSION)).thenReturn(List.of(row(1, 1)));
-		when(replayLauncher.state(anyLong())).thenReturn(Optional.of(new BroadcastState(BroadcastPhase.FINISHED, RUN, null)));
+		when(replayLauncher.state(anyLong())).thenReturn(Optional.of(new BroadcastState(BroadcastPhase.FINISHED, RUN, null, null, 25, false)));
 
 		// A row applied after the broadcast finished still reaches the connection: the client is the
 		// one that decides to stop watching, and it does not, so the server keeps sending.
@@ -108,6 +113,76 @@ class LeaderboardStreamControllerTest {
 		assertThat(body).contains("event:delta");
 	}
 
+	/** Results reach an open connection on the next tick, a quarter of a second, well inside two seconds. */
+	@Test
+	void resultsFrameArrivesWithinTwoSecondsOfFinished() throws Exception {
+		when(sessionCatalog.isReplayable(SESSION)).thenReturn(true);
+		when(store.snapshot(SESSION)).thenReturn(List.of(row(1, 1)));
+		when(replayLauncher.state(anyLong())).thenReturn(Optional.of(new BroadcastState(BroadcastPhase.FINISHED, RUN,
+				RUN.plusSeconds(60), Instant.parse("2023-05-28T14:57:10.585Z"), 25, false)));
+
+		List<String> lines = read(Duration.ofSeconds(2), () -> {
+			stream.onResultsApplied(StreamTestSupport.results(SESSION, RUN, 1));
+			stream.tick();
+		});
+
+		String body = String.join("\n", lines);
+		assertThat(body).contains("event:results");
+		assertThat(body).contains("\"classification\":[{\"position\":1,\"driverNumber\":1");
+		assertThat(body).contains("\"playhead\":\"2023-05-28T14:57:10.585Z\"");
+	}
+
+	@Test
+	void subscribeAfterFinishedGetsResultsInTheFirstSnapshot() throws Exception {
+		when(sessionCatalog.isReplayable(SESSION)).thenReturn(true);
+		when(store.snapshot(SESSION)).thenReturn(List.of(row(1, 1)));
+		when(sessionStore.results(SESSION)).thenReturn(Optional.of(StreamTestSupport.results(SESSION, RUN, 1)));
+		when(replayLauncher.state(anyLong())).thenReturn(Optional.of(new BroadcastState(BroadcastPhase.FINISHED, RUN,
+				RUN.plusSeconds(60), null, 25, false)));
+
+		List<String> lines = read(Duration.ofSeconds(2), () -> {
+		});
+
+		String snapshot = snapshotData(lines, 0);
+		assertThat(snapshot).contains("\"status\":\"finished\"");
+		assertThat(snapshot).contains("\"results\":{\"sessionKey\":9094");
+	}
+
+	@Test
+	void restartClearsResultsForEveryOpenTab() throws Exception {
+		when(sessionCatalog.isReplayable(SESSION)).thenReturn(true);
+		when(store.snapshot(SESSION)).thenReturn(List.of(row(1, 1)));
+		when(sessionStore.results(SESSION)).thenReturn(Optional.of(StreamTestSupport.results(SESSION, RUN, 1)));
+		when(replayLauncher.state(anyLong())).thenReturn(Optional.of(new BroadcastState(BroadcastPhase.FINISHED, RUN,
+				RUN.plusSeconds(60), null, 25, false)));
+
+		HttpResponse<InputStream> first = connect();
+		HttpResponse<InputStream> second = connect();
+		// The restart path cleared the store before it told the stream.
+		when(sessionStore.results(SESSION)).thenReturn(Optional.empty());
+		stream.onReset(SESSION);
+
+		for (HttpResponse<InputStream> tab : List.of(first, second)) {
+			List<String> lines = lines(tab, Duration.ofSeconds(2));
+			assertThat(snapshotData(lines, 0)).contains("\"results\":{");
+			String reset = snapshotData(lines, 1);
+			assertThat(reset).contains("\"status\":\"starting\"");
+			assertThat(reset).contains("\"rows\":[]");
+			assertThat(reset).contains("\"results\":null");
+		}
+	}
+
+	/** The data line of the {@code index}-th snapshot among the lines read. */
+	private static String snapshotData(List<String> lines, int index) {
+		int seen = 0;
+		for (int i = 0; i < lines.size() - 1; i++) {
+			if (lines.get(i).equals("event:snapshot") && seen++ == index) {
+				return lines.get(i + 1);
+			}
+		}
+		throw new AssertionError("No snapshot number " + index + " in " + lines);
+	}
+
 	/**
 	 * Collects the lines the stream writes inside one window, running {@code afterConnect} once the
 	 * connection is open.
@@ -118,19 +193,26 @@ class LeaderboardStreamControllerTest {
 	 * {@code afterConnect} returns.
 	 */
 	private List<String> read(Duration window, Runnable afterConnect) throws IOException, InterruptedException {
-		HttpResponse<java.io.InputStream> response = HttpClient.newBuilder()
+		HttpResponse<InputStream> response = connect();
+		afterConnect.run();
+		return lines(response, window);
+	}
+
+	private HttpResponse<InputStream> connect() throws IOException, InterruptedException {
+		HttpResponse<InputStream> response = HttpClient.newBuilder()
 				.connectTimeout(Duration.ofSeconds(5))
 				.build()
 				.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/sessions/" + SESSION + "/stream"))
 						.header("Accept", "text/event-stream")
 						.build(), HttpResponse.BodyHandlers.ofInputStream());
-
 		assertThat(response.statusCode()).isEqualTo(200);
-		afterConnect.run();
+		return response;
+	}
 
+	private static List<String> lines(HttpResponse<InputStream> response, Duration window) throws IOException {
 		List<String> lines = new ArrayList<>();
 		Instant deadline = Instant.now().plus(window);
-		try (java.io.InputStream body = response.body();
+		try (InputStream body = response.body();
 				BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
 			while (Instant.now().isBefore(deadline)) {
 				if (!reader.ready()) {
@@ -151,6 +233,7 @@ class LeaderboardStreamControllerTest {
 
 	private static EnrichedRow row(int driverNumber, long version) {
 		return new EnrichedRow(SESSION, driverNumber, RUN, version, RUN.plusSeconds(version),
-				"VER", "Max Verstappen", "Red Bull Racing", "3671C6", 1, 0, null, null, null, null, null);
+				"VER", "Max Verstappen", "Red Bull Racing", "3671C6", 1, 0, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 	}
 }

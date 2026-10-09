@@ -3,6 +3,7 @@ package io.github.sever0x.opentelemetry.replay;
 import io.github.sever0x.opentelemetry.data.storage.index.SessionIndex;
 import io.github.sever0x.opentelemetry.data.storage.index.SessionIndexReader;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
+import io.github.sever0x.opentelemetry.event.BroadcastTick;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import io.github.sever0x.opentelemetry.replay.messaging.EventSink;
 import io.github.sever0x.opentelemetry.replay.properties.ReplayProperties;
@@ -149,6 +150,10 @@ class OrchestratorStopStartRaceTest {
 				}
 				Thread.onSpinWait();
 			}
+		}
+
+		@Override
+		public void sendTick(BroadcastTick tick) {
 		}
 
 		@Override

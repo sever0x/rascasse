@@ -41,7 +41,8 @@ class RedisLeaderboardStoreTest {
 
 	private static EnrichedRow row(long sessionKey, int driverNumber, Integer position, long version) {
 		return new EnrichedRow(sessionKey, driverNumber, RUN, version, RUN,
-				"C" + driverNumber, null, null, null, position, 0, null, null, null, null, null);
+				"C" + driverNumber, null, null, null, position, 0, null, null, null, null, null,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 	}
 
 	@Test
@@ -60,7 +61,8 @@ class RedisLeaderboardStoreTest {
 	void snapshotRoundTripsEveryFieldIncludingNulls() {
 		long session = nextSession();
 		EnrichedRow full = new EnrichedRow(session, 44, RUN, 3, RUN.plusSeconds(5),
-				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 1, "+3.201", 12, "1:24.594", "MEDIUM", 8);
+				"HAM", "Lewis Hamilton", "Mercedes", "#27F4D2", 2, 1, "+3.201", 12, "1:24.594", "MEDIUM", 8,
+				null, null, null, null, null, null, null, null, null, null, null, null);
 
 		store.apply(full);
 

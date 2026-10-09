@@ -1,0 +1,16 @@
+{
+  "sessionKey": 9090,
+  "runId": "2026-09-11T10:00:00.123Z",
+  "version": 40,
+  "eventTime": "2023-05-27T15:14:01.772Z",
+  "classification": [
+    {"position": 1, "driverNumber": 1, "laps": 30, "time": null, "gap": null, "points": null, "q1": "1:12.386", "q2": "1:11.908", "q3": "1:11.365", "status": "CLASSIFIED"},
+    {"position": 20, "driverNumber": 11, "laps": 4, "time": null, "gap": null, "points": null, "q1": "1:13.850", "q2": null, "q3": null, "status": "CLASSIFIED"}
+  ],
+  "grid": [
+    {"position": 1, "driverNumber": 1, "lapTime": "1:11.365"},
+    {"position": 2, "driverNumber": 14, "lapTime": "1:11.449"}
+  ],
+  "drivers": [],
+  "teams": []
+}

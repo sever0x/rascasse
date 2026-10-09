@@ -1,7 +1,9 @@
 package io.github.sever0x.opentelemetry.replay.messaging;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
+import io.github.sever0x.opentelemetry.event.BroadcastTick;
 import io.github.sever0x.opentelemetry.event.RawEvent;
+import io.github.sever0x.opentelemetry.event.Topics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -11,7 +13,8 @@ import org.springframework.stereotype.Component;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Produces the broadcast into Kafka: topic {@code <type>.raw}, key per the stream's partition key.
+ * Produces the broadcast into Kafka: topic {@code <type>.raw}, key per the stream's partition key; the
+ * clock of the broadcast into {@code broadcast.clock}, keyed by the session key.
  * Sends are asynchronous and at-least-once ({@code acks=all}); delivery outcomes are tallied and
  * reported by {@link #flush()} at the end of the broadcast.
  */
@@ -21,7 +24,7 @@ public class KafkaEventProducer implements EventSink {
 
 	private static final Logger LOG = LoggerFactory.getLogger(KafkaEventProducer.class);
 
-	private final KafkaTemplate<String, RawEvent> kafkaTemplate;
+	private final KafkaTemplate<String, Object> kafkaTemplate;
 
 	/**
 	 * Delivery tally of the broadcast running on <em>this</em> thread. The sink is a singleton shared by
@@ -32,7 +35,7 @@ public class KafkaEventProducer implements EventSink {
 	 */
 	private final ThreadLocal<Tally> tally = ThreadLocal.withInitial(Tally::new);
 
-	public KafkaEventProducer(KafkaTemplate<String, RawEvent> kafkaTemplate) {
+	public KafkaEventProducer(KafkaTemplate<String, Object> kafkaTemplate) {
 		this.kafkaTemplate = kafkaTemplate;
 	}
 
@@ -56,6 +59,22 @@ public class KafkaEventProducer implements EventSink {
 	}
 
 	/**
+	 * A tick is not a record of the session, so it stays out of the delivery count. A tick lost on the
+	 * way to the broker is counted apart and reported by {@link #flush()}; the next one follows 250 ms
+	 * later and carries the clock on. A send that fails at once (the buffer full past
+	 * {@code max.block.ms}, a closed producer) throws out of here as it does for a record, and the run
+	 * ends FAILED.
+	 */
+	@Override
+	public void sendTick(BroadcastTick tick) {
+		Tally current = tally.get();
+		kafkaTemplate.send(Topics.BROADCAST_CLOCK, String.valueOf(tick.sessionKey()), tick).exceptionally(ex -> {
+			current.ticksFailed.incrementAndGet();
+			return null;
+		});
+	}
+
+	/**
 	 * Waits for the producer's buffer to drain - the callbacks above have all run by the time this
 	 * returns - and states the outcome, so a broadcast that lost records says so instead of ending
 	 * on a silent success.
@@ -68,6 +87,10 @@ public class KafkaEventProducer implements EventSink {
 
 		long total = current.attempted.get();
 		long lost = current.failed.get();
+		long ticksLost = current.ticksFailed.get();
+		if (ticksLost > 0) {
+			LOG.warn("Broadcast finished: {} tick(s) of the broadcast clock were NOT delivered to Kafka", ticksLost);
+		}
 		if (lost > 0) {
 			LOG.error("Broadcast finished: {} of {} record(s) were NOT delivered to Kafka", lost, total);
 		} else {
@@ -77,7 +100,7 @@ public class KafkaEventProducer implements EventSink {
 
 	/**
 	 * One broadcast's delivery counters. {@code attempted} is only ever touched by the broadcast thread;
-	 * {@code failed} is written from the producer's callback thread, which {@code flush} joins with
+	 * {@code failed} and {@code ticksFailed} are written from the producer's callback thread, which {@code flush} joins with
 	 * before reading.
 	 */
 	private static final class Tally {
@@ -85,5 +108,7 @@ public class KafkaEventProducer implements EventSink {
 		private final AtomicLong attempted = new AtomicLong();
 
 		private final AtomicLong failed = new AtomicLong();
+
+		private final AtomicLong ticksFailed = new AtomicLong();
 	}
 }

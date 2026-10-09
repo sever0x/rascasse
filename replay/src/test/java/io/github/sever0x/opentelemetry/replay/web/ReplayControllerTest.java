@@ -28,7 +28,7 @@ class ReplayControllerTest {
 	@Test
 	void answers202ForABroadcastItStarted() {
 		when(orchestrator.start(SESSION)).thenReturn(Orchestrator.StartResult.STARTED);
-		when(orchestrator.state(anyLong())).thenReturn(new BroadcastState(BroadcastPhase.RUNNING, Instant.now(), null));
+		when(orchestrator.state(anyLong())).thenReturn(new BroadcastState(BroadcastPhase.RUNNING, Instant.now(), null, null, 1, false));
 
 		assertThat(controller.start(SESSION).getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
 	}
@@ -36,7 +36,7 @@ class ReplayControllerTest {
 	@Test
 	void answers409ForASessionAlreadyOnAir() {
 		when(orchestrator.start(SESSION)).thenReturn(Orchestrator.StartResult.ALREADY_RUNNING);
-		when(orchestrator.state(anyLong())).thenReturn(new BroadcastState(BroadcastPhase.RUNNING, Instant.now(), null));
+		when(orchestrator.state(anyLong())).thenReturn(new BroadcastState(BroadcastPhase.RUNNING, Instant.now(), null, null, 1, false));
 
 		assertThat(controller.start(SESSION).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
 	}
@@ -54,7 +54,7 @@ class ReplayControllerTest {
 	@Test
 	void answers200ForAStopThatIsOver() {
 		when(orchestrator.stop(SESSION)).thenReturn(Orchestrator.StopResult.STOPPED);
-		when(orchestrator.state(anyLong())).thenReturn(new BroadcastState(BroadcastPhase.CANCELLED, Instant.now(), Instant.now()));
+		when(orchestrator.state(anyLong())).thenReturn(new BroadcastState(BroadcastPhase.CANCELLED, Instant.now(), Instant.now(), null, 1, false));
 
 		assertThat(controller.stop(SESSION).getStatusCode()).isEqualTo(HttpStatus.OK);
 	}
@@ -70,7 +70,7 @@ class ReplayControllerTest {
 	@Test
 	void answers504ForAStopThatCouldNotConfirmTheRunIsOver() {
 		when(orchestrator.stop(SESSION)).thenReturn(Orchestrator.StopResult.TIMED_OUT);
-		when(orchestrator.state(anyLong())).thenReturn(new BroadcastState(BroadcastPhase.RUNNING, Instant.now(), null));
+		when(orchestrator.state(anyLong())).thenReturn(new BroadcastState(BroadcastPhase.RUNNING, Instant.now(), null, null, 1, false));
 
 		assertThat(controller.stop(SESSION).getStatusCode()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
 	}
@@ -84,7 +84,7 @@ class ReplayControllerTest {
 	void answers409ForAStopOvertakenByASecondRun() {
 		Instant secondRun = Instant.now();
 		when(orchestrator.stop(SESSION)).thenReturn(Orchestrator.StopResult.SUPERSEDED);
-		when(orchestrator.state(anyLong())).thenReturn(new BroadcastState(BroadcastPhase.RUNNING, secondRun, null));
+		when(orchestrator.state(anyLong())).thenReturn(new BroadcastState(BroadcastPhase.RUNNING, secondRun, null, null, 1, false));
 
 		assertThat(controller.stop(SESSION).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
 		assertThat(controller.stop(SESSION).getBody().runId()).isEqualTo(secondRun);

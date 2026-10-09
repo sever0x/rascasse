@@ -1,0 +1,16 @@
+{
+  "sessionKey": 9094,
+  "runId": "2026-09-11T10:00:00.123Z",
+  "id": "95dc13d65d5652fc",
+  "eventTime": "2023-05-28T14:15:42.427Z",
+  "kind": "PIT_STOP",
+  "lapNumber": 55,
+  "driverNumbers": [1],
+  "message": null,
+  "flag": null,
+  "sector": null,
+  "position": null,
+  "recordingUrl": null,
+  "compound": "INTERMEDIATE",
+  "tyreAgeAtStart": 0
+}

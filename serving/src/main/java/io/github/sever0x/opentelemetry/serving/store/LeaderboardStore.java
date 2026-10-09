@@ -21,7 +21,8 @@ public interface LeaderboardStore {
 	List<EnrichedRow> snapshot(long sessionKey);
 
 	/**
-	 * Clears the session's read-model. Called on the restart path only.
+	 * Clears the session's read-model: the rows, the state, the results and the feed. Called on the
+	 * restart path only.
 	 *
 	 * <p>This is not what makes a second broadcast visible - {@link #apply} already lets a newer run
 	 * overwrite an older one on its own. It does the part no comparison can: drop a driver the new run
