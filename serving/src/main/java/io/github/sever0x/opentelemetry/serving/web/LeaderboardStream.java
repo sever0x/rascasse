@@ -247,7 +247,7 @@ public class LeaderboardStream {
 		try {
 			entry.clearBuffers();
 			Snapshot empty = new Snapshot(sessionStore.run(sessionKey).orElse(null), List.of(), null, List.of(), null, List.of());
-			snapshotEveryone(entry, empty, new Reading(BroadcastStatus.STARTING, null, null));
+			snapshotEveryone(entry, empty, new Reading(BroadcastStatus.STARTING, null, null, null));
 		} finally {
 			entry.lock.unlock();
 		}
@@ -424,7 +424,7 @@ public class LeaderboardStream {
 	private void sendStatusFrame(Subscriber subscriber, Reading reading) {
 		long seq = subscriber.nextSeq();
 		deliver(subscriber, SseEmitter.event().name("status")
-				.data(new StatusFrame(seq, reading.status(), reading.playhead(), reading.speed())));
+				.data(new StatusFrame(seq, reading.status(), reading.playhead(), reading.speed(), reading.telemetry())));
 	}
 
 	private void sendPing(Subscriber subscriber) {
@@ -481,12 +481,13 @@ public class LeaderboardStream {
 	}
 
 	/** Replay's answer as a viewer sees it; two equal readings send no status frame. */
-	private record Reading(BroadcastStatus status, @Nullable Instant playhead, @Nullable Integer speed) {
+	private record Reading(BroadcastStatus status, @Nullable Instant playhead, @Nullable Integer speed,
+			@Nullable Boolean telemetry) {
 
 		static Reading of(Optional<BroadcastState> state) {
 			BroadcastStatus status = BroadcastStatus.forStream(state);
-			return state.map(known -> new Reading(status, known.playhead(), known.speed()))
-					.orElseGet(() -> new Reading(status, null, null));
+			return state.map(known -> new Reading(status, known.playhead(), known.speed(), known.telemetry()))
+					.orElseGet(() -> new Reading(status, null, null, null));
 		}
 	}
 

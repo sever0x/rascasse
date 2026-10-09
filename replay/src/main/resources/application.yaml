@@ -10,6 +10,9 @@ spring:
       acks: all
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+    admin:
+      # Topics outlive the service; without this a changed retention reaches only a new topic.
+      modify-topic-configs: true
 
 blob-store:
   local:
@@ -25,6 +28,8 @@ replay:
   # car_data and location: about a million records a race that nothing downstream reads yet.
   # `--replay.telemetry=true` puts them back into the merge.
   telemetry: false
+  # Kafka keeps car_data and location this long; a broadcast with telemetry is about 290 MB of them.
+  telemetry-retention: 6h
 
 logging:
   file:

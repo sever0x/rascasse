@@ -42,22 +42,26 @@ export const MAX_COLUMNS = 3;
 /**
  * Columns from left to right, each a stack of blocks from top to bottom. A `size` is a weight, not a
  * unit: a column takes its share of the width, a block its share of the column's height.
+ *
+ * The track map gets about half of the right column, so its panel is nearer a square than a strip:
+ * a track drawn to fit a short wide panel leaves most of it empty. The results, a wide table read
+ * after the session, sit under the tower.
  */
 export const DEFAULT_LAYOUT = {
 	columns: [
 		{
 			size: 58,
 			blocks: [
-				{id: BLOCK_IDS.TIMING_TOWER, size: 74},
-				{id: BLOCK_IDS.TEAM_RADIO, size: 26}
+				{id: BLOCK_IDS.TIMING_TOWER, size: 72},
+				{id: BLOCK_IDS.RESULTS, size: 28}
 			]
 		},
 		{
 			size: 42,
 			blocks: [
-				{id: BLOCK_IDS.TRACK_MAP, size: 42},
-				{id: BLOCK_IDS.RACE_CONTROL_FEED, size: 34},
-				{id: BLOCK_IDS.RESULTS, size: 24}
+				{id: BLOCK_IDS.TRACK_MAP, size: 48},
+				{id: BLOCK_IDS.RACE_CONTROL_FEED, size: 32},
+				{id: BLOCK_IDS.TEAM_RADIO, size: 20}
 			]
 		}
 	]

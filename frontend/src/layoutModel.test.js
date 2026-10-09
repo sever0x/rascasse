@@ -1,5 +1,5 @@
 import {describe, it, expect} from 'vitest';
-import {DEFAULT_LAYOUT, LAYOUT_BLOCKS, MAX_COLUMNS} from './blocks.js';
+import {LAYOUT_BLOCKS, MAX_COLUMNS} from './blocks.js';
 import {
 	GAP_PX, MIN_COLUMN_PX, dropTargetAt, geometry, moveBlock, normalizeLayout, resizeAt, splitPair, tileRects
 } from './layoutModel.js';
@@ -7,8 +7,14 @@ import {
 const ids = column => column.blocks.map(block => block.id);
 const allIds = layout => layout.columns.flatMap(ids);
 
-// The default: [tower, radio] | [map, feed, results].
-const TWO = DEFAULT_LAYOUT;
+// A fixture of its own, so a change to the default layout does not move these numbers:
+// [tower 74, radio 26] at 58 | [map 42, feed 34, results 24] at 42.
+const TWO = {
+	columns: [
+		{size: 58, blocks: [{id: 'timing-tower', size: 74}, {id: 'team-radio', size: 26}]},
+		{size: 42, blocks: [{id: 'track-map', size: 42}, {id: 'race-control-feed', size: 34}, {id: 'results', size: 24}]}
+	]
+};
 
 describe('normalizeLayout', () => {
 	it('dropsUnknownAndRepeatedBlocksAndAddsMissingOnesToTheLastColumn', () => {

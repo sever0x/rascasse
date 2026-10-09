@@ -1,10 +1,13 @@
 package io.github.sever0x.opentelemetry.replay.properties;
 
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
+
+import java.time.Duration;
 
 @Validated
 @ConfigurationProperties(prefix = "replay")
@@ -47,6 +50,15 @@ public class ReplayProperties {
 	 * not where.
 	 */
 	private boolean telemetry = false;
+
+	/**
+	 * How long Kafka keeps the records of the chunked streams ({@code car_data}, {@code location}).
+	 * A broadcast with telemetry puts about 290 MB of them into the two topics, and the broker default
+	 * keeps a week of every run. Applied to topics that already exist as well, through
+	 * {@code spring.kafka.admin.modify-topic-configs}.
+	 */
+	@NotNull
+	private Duration telemetryRetention = Duration.ofHours(6);
 
 	public long getSessionKey() {
 		return sessionKey;
@@ -94,5 +106,13 @@ public class ReplayProperties {
 
 	public void setSink(String sink) {
 		this.sink = sink;
+	}
+
+	public Duration getTelemetryRetention() {
+		return telemetryRetention;
+	}
+
+	public void setTelemetryRetention(Duration telemetryRetention) {
+		this.telemetryRetention = telemetryRetention;
 	}
 }

@@ -874,6 +874,31 @@ input {
 	height: 100%;
 }
 
+/* A block whose render threw: the notice takes its place, the other panels go on. */
+.block-failed {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0.5rem;
+	padding: 1rem;
+	box-shadow: inset 3px 0 0 var(--red);
+}
+
+.block-failed-title {
+	color: var(--loss);
+	font-weight: 900;
+	font-style: italic;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+
+.block-failed-message {
+	color: var(--muted);
+	font-family: var(--mono);
+	font-size: 0.75rem;
+	overflow-wrap: anywhere;
+}
+
 /* Side by side: every tile sits where its style puts it and slides to a new place. */
 .tiles.mode-tiling {
 	flex: 1;

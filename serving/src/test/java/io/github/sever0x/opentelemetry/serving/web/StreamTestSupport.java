@@ -283,6 +283,10 @@ final class StreamTestSupport {
 			state = Optional.of(new BroadcastState(phase, RUN, null, playhead, 25, false));
 		}
 
+		void reportsWithTelemetry(BroadcastPhase phase, Instant playhead) {
+			state = Optional.of(new BroadcastState(phase, RUN, null, playhead, 25, true));
+		}
+
 		void unreachable() {
 			state = Optional.empty();
 		}

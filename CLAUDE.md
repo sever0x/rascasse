@@ -84,6 +84,7 @@ docker compose up -d                       # Kafka (:9092), kafka-ui (:9090), Re
 ./mvnw -pl processor spring-boot:run       # Kafka Streams on :8082, *.raw -> leaderboard.enriched
 ./mvnw -pl serving spring-boot:run         # read-model + REST + SSE on :8080
 cd frontend && npm install && npm run dev  # dashboard on :5173, /api proxied to :8080
+cd frontend && npm test && npm run lint    # Vitest + jsdom, ESLint
 ```
 
 Every service serves `/actuator/health` and `/actuator/prometheus`; the Grafana dashboard at
@@ -150,7 +151,9 @@ fields the frames carry, and runs only the clocks between two frames. The sessio
 the other blocks tile the screen in columns (`layoutModel.js`): a drag swaps two blocks, inserts one
 above or below another, or opens a column, and a splitter resizes two neighbours, so no move leaves
 a hole or an overlap. The layout is saved in `localStorage` under `f1.layout.v2`. Below 1100 px the
-blocks stack, below 760 px they go under tabs. Every block stays mounted in every arrangement.
+blocks stack, below 760 px they go under tabs. Every block stays mounted in every arrangement, so a
+block that costs something while seen (an SSE of its own) reads `useBlockVisible()`, not its mount.
+Each block renders inside its own `BlockBoundary`. The `status` frame carries the run's `telemetry`.
 
 Downstream (designed, not built): a distributed broadcast lock for more than one replay instance,
 telemetry charts off `car_data`, Kubernetes and AWS.
@@ -287,7 +290,9 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   new tyre appears as the car leaves the pit lane. In practice and qualifying OpenF1 flags
   `lap_start` itself as the out-lap, so there the tyre shows one lap late and its age is one lower.
 - `replay.telemetry` (`boolean`, default `false`) keeps `car_data` and `location` out of the merge.
-  A run keeps the value it started with.
+  A run keeps the value it started with. Kafka keeps the two topics for `replay.telemetry-retention`
+  (`6h`) only; `spring.kafka.admin.modify-topic-configs=true` applies it to topics that already exist,
+  so a hand-set `retention.ms` on them is overwritten when replay starts.
 - `playhead` is the greatest `eventTime` among the timeline records the sink took, set after `emit`
   returned: a record the stop refused does not move it. A greatest, not a latest: a lap with no
   `date_start` is stamped with the session start and must not pull the clock back. The tick on
@@ -399,6 +404,36 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
 - Errors that would corrupt the archive (a half-written blob, a truncated stream) are rethrown, not
   logged, so the session fails and resumes cleanly instead of being checkpointed as complete.
 
+## Frontend style
+
+The dashboard has one visual language, set in `frontend/src/styles.css`. A new block follows it; it
+does not bring its own.
+
+- **Colours come from the tokens on `:root`** (`--red`, `--panel`, `--panel-2`, `--panel-3`, `--line`,
+  `--text`, `--muted`, `--faint`, `--purple`, `--green`, `--yellow`, `--orange`, `--blue`, `--loss`).
+  No new hex value in a component or a rule. Red is the one loud colour. Timing colours mean what the
+  broadcast means: purple the best of the session, green the driver's own best, yellow slower. Team
+  colours come from the row (`teamColour`), never from a table of their own. Dark only.
+- **Corners are cut, not rounded.** Buttons, chips and badges take `clip-path: var(--chamfer)` or
+  `var(--chamfer-small)`; panels cut their top right corner. No `border-radius`, except on a thing
+  that is round in life (the tyre mark). A clip cuts an outline, so focus on a clipped control is an
+  inset ring (`box-shadow: inset 0 0 0 2px var(--text)`).
+- **Type:** `--font` (Titillium Web) for words, `--mono` (JetBrains Mono, tabular figures) for every
+  time, gap, lap and number that changes on air. Headings are upper case, heavy italic, letter-spaced.
+- **Reuse the classes:** `.btn` (`.btn-primary`, `.btn-ghost`, `.btn-small`, `.btn-icon`), `.chip`
+  with `aria-pressed` for a filter, `.badge-*`, `.type-tag`, `.empty-note` for "nothing yet",
+  `.block-failed` is `BlockBoundary`'s. A new class is named after its block (`.track-map-*`).
+- **A block draws no title of its own.** `DashboardLayout` draws the panel head from `BLOCK_TITLES`,
+  and the head is the drag handle: a button there would start a drag. A block's own controls go in
+  its body (a corner toolbar, a filter row).
+- **Nothing on air moves the layout.** A value that changes during a broadcast sits in a box of fixed
+  width with `white-space: nowrap`; a table that grows sideways scrolls inside its block, with the
+  key columns sticky. Motion is a transition or the Web Animations API and stops under
+  `prefers-reduced-motion`.
+- **Every width works.** A block is drawn from about 300 px wide to a full screen, side by side,
+  stacked and under phone tabs; size it with `ResizeObserver` on the block, not with the window.
+- **Text:** English, short; a status reads like the broadcast (`ON AIR`, `TRACK MAP NOT AVAILABLE YET`).
+
 ## Javadoc
 
 Write for the next person who opens the file.
@@ -430,3 +465,8 @@ them (a cache with a TTL, an index, a benchmark). Behavior-neutral changes must 
 `docs/` is gitignored, so it is local only, but it holds the design record: ADRs (*why*), the
 architecture spec (*how*), a design document per phase, and guides.
 Read the relevant document before non-trivial work. Do not cite it from the code.
+
+A task handed to agents has one package, `docs/plans/<task>/`: `README.md` (start here: state of the
+code, what to read per task, open questions), `BRIEF.md` (rules for every agent), `DESIGN.md`,
+`PLAN.md`, `reports/`. The track map is `docs/plans/track-map/`. Worktrees have no `docs/`: read it
+by the absolute path of the main tree.
