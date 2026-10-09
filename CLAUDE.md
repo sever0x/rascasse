@@ -84,6 +84,7 @@ docker compose up -d                       # Kafka (:9092), kafka-ui (:9090), Re
 ./mvnw -pl processor spring-boot:run       # Kafka Streams on :8082, *.raw -> leaderboard.enriched
 ./mvnw -pl serving spring-boot:run         # read-model + REST + SSE on :8080
 cd frontend && npm install && npm run dev  # dashboard on :5173, /api proxied to :8080
+cd frontend && npm test && npm run lint    # Vitest + jsdom, ESLint
 ```
 
 Every service serves `/actuator/health` and `/actuator/prometheus`; the Grafana dashboard at
@@ -150,7 +151,9 @@ fields the frames carry, and runs only the clocks between two frames. The sessio
 the other blocks tile the screen in columns (`layoutModel.js`): a drag swaps two blocks, inserts one
 above or below another, or opens a column, and a splitter resizes two neighbours, so no move leaves
 a hole or an overlap. The layout is saved in `localStorage` under `f1.layout.v2`. Below 1100 px the
-blocks stack, below 760 px they go under tabs. Every block stays mounted in every arrangement.
+blocks stack, below 760 px they go under tabs. Every block stays mounted in every arrangement, so a
+block that costs something while seen (an SSE of its own) reads `useBlockVisible()`, not its mount.
+Each block renders inside its own `BlockBoundary`. The `status` frame carries the run's `telemetry`.
 
 Downstream (designed, not built): a distributed broadcast lock for more than one replay instance,
 telemetry charts off `car_data`, Kubernetes and AWS.
@@ -287,7 +290,9 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   new tyre appears as the car leaves the pit lane. In practice and qualifying OpenF1 flags
   `lap_start` itself as the out-lap, so there the tyre shows one lap late and its age is one lower.
 - `replay.telemetry` (`boolean`, default `false`) keeps `car_data` and `location` out of the merge.
-  A run keeps the value it started with.
+  A run keeps the value it started with. Kafka keeps the two topics for `replay.telemetry-retention`
+  (`6h`) only; `spring.kafka.admin.modify-topic-configs=true` applies it to topics that already exist,
+  so a hand-set `retention.ms` on them is overwritten when replay starts.
 - `playhead` is the greatest `eventTime` among the timeline records the sink took, set after `emit`
   returned: a record the stop refused does not move it. A greatest, not a latest: a lap with no
   `date_start` is stamped with the session start and must not pull the clock back. The tick on

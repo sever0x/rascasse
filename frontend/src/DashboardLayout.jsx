@@ -3,6 +3,8 @@ import {BLOCK_TITLES, DEFAULT_LAYOUT, LAYOUT_BLOCKS} from './blocks.js';
 import {clearLayout, readLayout, writeLayout} from './layoutStorage.js';
 import {cssLength, dropTargetAt, geometry, moveBlock, resizeAt, sameLayout, tileRects, GAP_PX} from './layoutModel.js';
 import {useLayoutMode} from './useLayoutMode.js';
+import {BlockShownContext} from './blockVisibility.js';
+import BlockBoundary from './BlockBoundary.jsx';
 
 // The pointer moves this far before a press on a title bar becomes a drag, so a click stays a click.
 const DRAG_THRESHOLD_PX = 4;
@@ -45,7 +47,8 @@ function markOf(layout, target, width, height) {
  *
  * The panels are rendered flat, in the same order, in every arrangement, and placed by style alone.
  * A panel that moves to another column therefore stays the same element: the radio keeps playing,
- * a filter keeps its choice.
+ * a filter keeps its choice. A panel on a phone tab the viewer is not on stays mounted too; it learns
+ * it is out of sight from `BlockShownContext`. Each panel renders inside its own error boundary.
  *
  * `blocks` maps a block id to its content.
  */
@@ -259,7 +262,11 @@ export default function DashboardLayout({blocks}) {
 								{tiling && <span className="tile-grip" aria-hidden="true"/>}
 								<h2 className="tile-title">{BLOCK_TITLES[id]}</h2>
 							</div>
-							<div className="tile-body">{blocks[id] ?? null}</div>
+							<div className="tile-body">
+								<BlockShownContext value={mode !== 'tabs' || tab === id}>
+									<BlockBoundary title={BLOCK_TITLES[id]}>{blocks[id] ?? null}</BlockBoundary>
+								</BlockShownContext>
+							</div>
 						</div>
 					);
 				})}

@@ -233,6 +233,24 @@ describe('useLiveSession', () => {
 		expect(result.current.playheadReceivedAt).toBe(Date.now());
 	});
 
+	it('statusFrameTelemetryIsExposedAndANewRunForgetsIt', async () => {
+		const {result} = await mountAndConnect();
+		const source = FakeEventSource.instances[0];
+		expect(result.current.telemetry).toBeNull();
+
+		act(() => source.emit('status', {seq: 1, status: 'live', playhead: '2023-05-28T13:03:04Z', speed: 25, telemetry: true}));
+		expect(result.current.telemetry).toBe(true);
+
+		act(() => source.emit('status', {seq: 2, status: 'live', playhead: '2023-05-28T13:03:05Z', speed: 25}));
+		expect(result.current.telemetry).toBeNull();
+
+		act(() => source.emit('status', {seq: 3, status: 'live', playhead: '2023-05-28T13:03:06Z', speed: 25, telemetry: false}));
+		expect(result.current.telemetry).toBe(false);
+
+		act(() => source.emit('snapshot', snapshot({runId: '2099-01-01T00:00:00.000Z'})));
+		expect(result.current.telemetry).toBeNull();
+	});
+
 	it('snapshotFrameSeedsRowsSessionFeedAndResultsTogether', async () => {
 		const {result} = await mountAndConnect();
 		const source = FakeEventSource.instances[0];

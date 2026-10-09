@@ -60,6 +60,7 @@ function initialState(sessionKey) {
 		stale: false,
 		playhead: null,
 		speed: null,
+		telemetry: null,
 		playheadReceivedAt: null
 	};
 }
@@ -67,7 +68,8 @@ function initialState(sessionKey) {
 /**
  * Opens a session's live stream and keeps everything the dashboard shows of it: one row per driver
  * number, the session state, the feed, the results, each driver's open lap (`laps`), and the
- * broadcast clock (`playhead`, `speed`).
+ * broadcast clock (`playhead`, `speed`), and whether the run puts telemetry on air (`telemetry`, `null`
+ * until a `status` frame says).
  *
  * A cold `GET .../leaderboard` starts the broadcast and gives the first state; the SSE connection
  * opened right after carries every update from then on. A `snapshot` frame replaces all of it at
@@ -135,7 +137,7 @@ export function useLiveSession(sessionKey) {
 			const newRun = frame.runId !== modelRef.current.lastSnapshotRunId;
 			modelRef.current = modelOf(frame, frame.runId);
 			backoffStepRef.current = 0;
-			const clock = newRun ? {playhead: null, speed: null, playheadReceivedAt: null} : {};
+			const clock = newRun ? {playhead: null, speed: null, telemetry: null, playheadReceivedAt: null} : {};
 			commit({runId: frame.runId ?? null, status: frame.status, stale: false, ...clock});
 		};
 
@@ -185,6 +187,7 @@ export function useLiveSession(sessionKey) {
 				status: frame.status,
 				playhead: frame.playhead ?? null,
 				speed: frame.speed ?? null,
+				telemetry: frame.telemetry ?? null,
 				playheadReceivedAt: Date.now()
 			});
 		};

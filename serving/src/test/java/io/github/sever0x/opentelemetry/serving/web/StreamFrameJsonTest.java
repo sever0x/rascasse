@@ -52,8 +52,9 @@ class StreamFrameJsonTest {
 		assertThat(laps.get("laps").get(0).get("sectors").get(0).asString()).isEqualTo("19.760");
 		assertThat(laps.get("laps").get(0).get("sectors").get(1).isNull()).isTrue();
 
-		JsonNode status = write(new StatusFrame(6, BroadcastStatus.LIVE, Instant.parse("2023-05-28T14:57:10.585Z"), 25));
-		assertThat(names(status)).containsExactly("seq", "status", "playhead", "speed");
+		JsonNode status = write(new StatusFrame(6, BroadcastStatus.LIVE, Instant.parse("2023-05-28T14:57:10.585Z"), 25, true));
+		assertThat(names(status)).containsExactly("seq", "status", "playhead", "speed", "telemetry");
+		assertThat(status.get("telemetry").asBoolean()).isTrue();
 		assertThat(status.get("playhead").asString()).isEqualTo("2023-05-28T14:57:10.585Z");
 		assertThat(status.get("speed").asInt()).isEqualTo(25);
 	}

@@ -2,11 +2,14 @@ package io.github.sever0x.opentelemetry.replay.messaging.config;
 
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
 import io.github.sever0x.opentelemetry.event.Topics;
+import io.github.sever0x.opentelemetry.replay.properties.ReplayProperties;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.config.TopicConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.kafka.core.KafkaAdmin;
 
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Map;
 
@@ -21,6 +24,7 @@ class KafkaTopicsConfigTest {
 
 	private final ApplicationContextRunner runner = new ApplicationContextRunner()
 			.withUserConfiguration(KafkaTopicsConfig.class)
+			.withBean(ReplayProperties.class)
 			.withBean(DeclaredTopics.class);
 
 	@Test
@@ -48,6 +52,36 @@ class KafkaTopicsConfigTest {
 						|| topic.name().equals("championship_teams_before.raw"))
 				.hasSize(2)
 				.allSatisfy(topic -> assertThat(topic.numPartitions()).isEqualTo(1)));
+	}
+
+	@Test
+	void chunkedStreamsKeepTheirRecordsForTheTelemetryRetentionOnly() {
+		runner.run(context -> {
+			Collection<NewTopic> declared = context.getBean(DeclaredTopics.class).declared();
+
+			assertThat(declared).filteredOn(topic -> topic.name().equals("car_data.raw") || topic.name().equals("location.raw"))
+					.hasSize(2)
+					.allSatisfy(topic -> assertThat(topic.configs())
+							.containsEntry(TopicConfig.RETENTION_MS_CONFIG, String.valueOf(Duration.ofHours(6).toMillis())));
+			assertThat(declared).filteredOn(topic -> topic.name().equals("laps.raw"))
+					.singleElement()
+					.satisfies(topic -> assertThat(topic.configs() == null ? Map.<String, String>of() : topic.configs())
+							.doesNotContainKey(TopicConfig.RETENTION_MS_CONFIG));
+		});
+	}
+
+	@Test
+	void theRetentionComesFromTheProperty() {
+		ReplayProperties properties = new ReplayProperties();
+		properties.setTelemetryRetention(Duration.ofMinutes(30));
+		new ApplicationContextRunner()
+				.withUserConfiguration(KafkaTopicsConfig.class)
+				.withBean(ReplayProperties.class, () -> properties)
+				.withBean(DeclaredTopics.class)
+				.run(context -> assertThat(context.getBean(DeclaredTopics.class).declared())
+				.filteredOn(topic -> topic.name().equals("location.raw"))
+				.singleElement()
+				.satisfies(topic -> assertThat(topic.configs()).containsEntry(TopicConfig.RETENTION_MS_CONFIG, "1800000")));
 	}
 
 	/** Exposes what {@link KafkaAdmin} collects from the context: every {@code NewTopic} and {@code NewTopics} bean. */

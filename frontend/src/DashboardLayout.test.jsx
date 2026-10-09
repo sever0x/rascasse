@@ -1,10 +1,24 @@
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
-import {fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen} from '@testing-library/react';
 import DashboardLayout from './DashboardLayout.jsx';
 import {DEFAULT_LAYOUT, LAYOUT_BLOCKS} from './blocks.js';
 import {moveBlock} from './layoutModel.js';
+import {useBlockVisible} from './blockVisibility.js';
 
 const KEY = 'f1.layout.v2';
+
+function Shown({id}) {
+	return <span data-testid={`shown-${id}`}>{useBlockVisible() ? 'shown' : 'hidden'}</span>;
+}
+
+const SHOWN = Object.fromEntries(LAYOUT_BLOCKS.map(id => [id, <Shown id={id}/>]));
+
+function setPageVisibility(state) {
+	act(() => {
+		Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state});
+		document.dispatchEvent(new Event('visibilitychange'));
+	});
+}
 
 const BLOCKS = Object.fromEntries(LAYOUT_BLOCKS.map(id => [id, <span data-testid={`block-${id}`}>{id}</span>]));
 
@@ -58,11 +72,11 @@ describe('DashboardLayout', () => {
 	});
 
 	it('readsTheSavedLayoutOnMount', () => {
-		localStorage.setItem(KEY, JSON.stringify(moveBlock(DEFAULT_LAYOUT, 'timing-tower', {kind: 'swap', id: 'results'})));
+		localStorage.setItem(KEY, JSON.stringify(moveBlock(DEFAULT_LAYOUT, 'timing-tower', {kind: 'swap', id: 'team-radio'})));
 
 		render(<DashboardLayout blocks={BLOCKS}/>);
 
-		expect(slot('results')).toEqual([0, 0]);
+		expect(slot('team-radio')).toEqual([0, 0]);
 		expect(slot('timing-tower')).toEqual([1, 2]);
 	});
 
@@ -149,9 +163,9 @@ describe('DashboardLayout', () => {
 		expect(localStorage.getItem(KEY)).toBeNull();
 		fireEvent.pointerUp(splitter, {pointerId: 2, clientX: 300, clientY: 490});
 
-		const [tower, radio] = saved().columns[0].blocks.map(block => block.size);
-		expect(tower).toBeLessThan(74);
-		expect(tower + radio).toBeCloseTo(100, 5);
+		const [tower, results] = saved().columns[0].blocks.map(block => block.size);
+		expect(tower).toBeLessThan(72);
+		expect(tower + results).toBeCloseTo(100, 5);
 	});
 
 	it('resetButtonClearsStorageAndRestoresTheDefaultLayout', () => {
@@ -181,6 +195,36 @@ describe('DashboardLayout', () => {
 		expect(slot('timing-tower')).toEqual([0, 0]);
 	});
 
+	it('aPanelThatThrowsShowsANoticeAndTheOthersStay', () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const Broken = () => {
+			throw new Error('canvas lost');
+		};
+		render(<DashboardLayout blocks={{...BLOCKS, 'track-map': <Broken/>}}/>);
+
+		expect(tile('track-map').querySelector('[role="alert"]').textContent).toContain('canvas lost');
+		expect(screen.queryByTestId('block-timing-tower')).not.toBeNull();
+		expect(screen.queryByRole('button', {name: 'Reload panel'})).not.toBeNull();
+	});
+
+	it('everyPanelIsShownSideBySide', () => {
+		render(<DashboardLayout blocks={SHOWN}/>);
+
+		for (const id of LAYOUT_BLOCKS) {
+			expect(screen.getByTestId(`shown-${id}`).textContent, id).toBe('shown');
+		}
+	});
+
+	it('aHiddenBrowserTabHidesEveryPanel', () => {
+		render(<DashboardLayout blocks={SHOWN}/>);
+
+		setPageVisibility('hidden');
+
+		expect(screen.getByTestId('shown-track-map').textContent).toBe('hidden');
+		setPageVisibility('visible');
+		expect(screen.getByTestId('shown-track-map').textContent).toBe('shown');
+	});
+
 	describe('on a phone', () => {
 		beforeEach(() => {
 			vi.stubGlobal('matchMedia', query => ({
@@ -208,6 +252,18 @@ describe('DashboardLayout', () => {
 			expect(tile('team-radio').classList.contains('is-hidden')).toBe(false);
 			expect(tile('timing-tower').classList.contains('is-hidden')).toBe(true);
 			expect(screen.getByRole('tab', {name: 'Team radio'}).getAttribute('aria-selected')).toBe('true');
+		});
+
+		it('onlyThePanelOfTheOpenTabIsShown', () => {
+			render(<DashboardLayout blocks={SHOWN}/>);
+
+			expect(screen.getByTestId('shown-timing-tower').textContent).toBe('shown');
+			expect(screen.getByTestId('shown-track-map').textContent).toBe('hidden');
+
+			fireEvent.click(screen.getByRole('tab', {name: 'Track map'}));
+
+			expect(screen.getByTestId('shown-track-map').textContent).toBe('shown');
+			expect(screen.getByTestId('shown-timing-tower').textContent).toBe('hidden');
 		});
 
 		it('keepsEveryPanelMountedSoTheRadioPlaysOnAnotherTab', () => {
