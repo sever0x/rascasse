@@ -404,6 +404,36 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
 - Errors that would corrupt the archive (a half-written blob, a truncated stream) are rethrown, not
   logged, so the session fails and resumes cleanly instead of being checkpointed as complete.
 
+## Frontend style
+
+The dashboard has one visual language, set in `frontend/src/styles.css`. A new block follows it; it
+does not bring its own.
+
+- **Colours come from the tokens on `:root`** (`--red`, `--panel`, `--panel-2`, `--panel-3`, `--line`,
+  `--text`, `--muted`, `--faint`, `--purple`, `--green`, `--yellow`, `--orange`, `--blue`, `--loss`).
+  No new hex value in a component or a rule. Red is the one loud colour. Timing colours mean what the
+  broadcast means: purple the best of the session, green the driver's own best, yellow slower. Team
+  colours come from the row (`teamColour`), never from a table of their own. Dark only.
+- **Corners are cut, not rounded.** Buttons, chips and badges take `clip-path: var(--chamfer)` or
+  `var(--chamfer-small)`; panels cut their top right corner. No `border-radius`, except on a thing
+  that is round in life (the tyre mark). A clip cuts an outline, so focus on a clipped control is an
+  inset ring (`box-shadow: inset 0 0 0 2px var(--text)`).
+- **Type:** `--font` (Titillium Web) for words, `--mono` (JetBrains Mono, tabular figures) for every
+  time, gap, lap and number that changes on air. Headings are upper case, heavy italic, letter-spaced.
+- **Reuse the classes:** `.btn` (`.btn-primary`, `.btn-ghost`, `.btn-small`, `.btn-icon`), `.chip`
+  with `aria-pressed` for a filter, `.badge-*`, `.type-tag`, `.empty-note` for "nothing yet",
+  `.block-failed` is `BlockBoundary`'s. A new class is named after its block (`.track-map-*`).
+- **A block draws no title of its own.** `DashboardLayout` draws the panel head from `BLOCK_TITLES`,
+  and the head is the drag handle: a button there would start a drag. A block's own controls go in
+  its body (a corner toolbar, a filter row).
+- **Nothing on air moves the layout.** A value that changes during a broadcast sits in a box of fixed
+  width with `white-space: nowrap`; a table that grows sideways scrolls inside its block, with the
+  key columns sticky. Motion is a transition or the Web Animations API and stops under
+  `prefers-reduced-motion`.
+- **Every width works.** A block is drawn from about 300 px wide to a full screen, side by side,
+  stacked and under phone tabs; size it with `ResizeObserver` on the block, not with the window.
+- **Text:** English, short; a status reads like the broadcast (`ON AIR`, `TRACK MAP NOT AVAILABLE YET`).
+
 ## Javadoc
 
 Write for the next person who opens the file.
@@ -435,3 +465,8 @@ them (a cache with a TTL, an index, a benchmark). Behavior-neutral changes must 
 `docs/` is gitignored, so it is local only, but it holds the design record: ADRs (*why*), the
 architecture spec (*how*), a design document per phase, and guides.
 Read the relevant document before non-trivial work. Do not cite it from the code.
+
+A task handed to agents has one package, `docs/plans/<task>/`: `README.md` (start here: state of the
+code, what to read per task, open questions), `BRIEF.md` (rules for every agent), `DESIGN.md`,
+`PLAN.md`, `reports/`. The track map is `docs/plans/track-map/`. Worktrees have no `docs/`: read it
+by the absolute path of the main tree.
