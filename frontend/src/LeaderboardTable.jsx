@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 
 // A driver keeps the blue flag badge for this long on air after the last flag shown to them.
 const BLUE_FLAG_MS = 15_000;
@@ -16,6 +16,20 @@ const MINI_SECTOR_CLASS = {
 
 const NO_CLOCK = () => null;
 
+// The letter on the tyre mark of each compound OpenF1 names.
+const TYRE_LETTER = {SOFT: 'S', MEDIUM: 'M', HARD: 'H', INTERMEDIATE: 'I', WET: 'W'};
+
+// The tower shows the driver's name from this width up, and the team from the second.
+const NAME_FROM_PX = 1000;
+const TEAM_FROM_PX = 1350;
+
+// A mini-sector mark is this wide, with this gap to the next; see `.mini-sector` in the stylesheet.
+const MINI_PX = 5;
+const MINI_GAP_PX = 1;
+
+// How long a row takes to slide to its new place when the order changes.
+const REORDER_MS = 450;
+
 function cell(value) {
 	return value === null || value === undefined ? '' : value;
 }
@@ -25,6 +39,13 @@ function formatDelta(delta) {
 		return '';
 	}
 	return delta > 0 ? `+${delta}` : `${delta}`;
+}
+
+function deltaClass(delta) {
+	if (delta > 0) {
+		return 'delta delta-up';
+	}
+	return delta < 0 ? 'delta delta-down' : 'delta';
 }
 
 /** Position order; a driver the timeline has not placed yet goes last, by car number. */
@@ -124,6 +145,91 @@ function useBroadcastNow(clock) {
 	return now;
 }
 
+/**
+ * The width of the element `ref` points at, kept up to date by a `ResizeObserver`. Zero until the
+ * first measure, and always zero where there is no layout (the test DOM).
+ */
+function useWidth(ref) {
+	const [width, setWidth] = useState(0);
+	useEffect(() => {
+		const element = ref.current;
+		if (element === null || typeof ResizeObserver !== 'function') {
+			return undefined;
+		}
+		const observer = new ResizeObserver(entries => setWidth(Math.round(entries[0].contentRect.width)));
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, [ref]);
+	return width;
+}
+
+/**
+ * Slides each row from where it was to where it is now, when the order changes. The browser moves
+ * the rows (Web Animations), not React state, so a frame that comes during the slide changes nothing.
+ * Returns the ref callback for the row of a key.
+ */
+function useRowSlide(order) {
+	const rows = useRef(new Map());
+	const tops = useRef(new Map());
+	useLayoutEffect(() => {
+		const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const next = new Map();
+		for (const [key, element] of rows.current) {
+			const top = element.offsetTop;
+			const before = tops.current.get(key);
+			next.set(key, top);
+			if (!still && before !== undefined && before !== top && typeof element.animate === 'function') {
+				element.animate(
+					[{transform: `translateY(${before - top}px)`}, {transform: 'translateY(0)'}],
+					{duration: REORDER_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)'}
+				);
+			}
+		}
+		tops.current = next;
+	}, [order]);
+	return key => element => {
+		if (element === null) {
+			rows.current.delete(key);
+		} else {
+			rows.current.set(key, element);
+		}
+	};
+}
+
+/** The most mini-sectors any row or lap in progress has in each sector, so the column fits them all. */
+function miniSectorCounts(rows, laps) {
+	const counts = [0, 0, 0];
+	const count = (index, segments) => {
+		counts[index] = Math.max(counts[index], Array.isArray(segments) ? segments.length : 0);
+	};
+	for (const row of rows) {
+		[row.segments1, row.segments2, row.segments3].forEach((segments, index) => count(index, segments));
+	}
+	for (const progress of laps) {
+		(progress.segments ?? []).slice(0, 3).forEach((segments, index) => count(index, segments));
+	}
+	return counts;
+}
+
+// Each group holds at least four marks' worth of room, so the column does not grow as the first
+// laps bring their mini-sectors in.
+function miniSectorsWidth(counts) {
+	const groups = counts.map(count => Math.max(count, 4) * (MINI_PX + MINI_GAP_PX));
+	return groups.reduce((total, width) => total + width, 0) + 2 * 6 + 16;
+}
+
+function TyreMark({tyre}) {
+	if (tyre == null) {
+		return null;
+	}
+	const compound = String(tyre).toUpperCase();
+	return (
+		<span className={`tyre-mark tyre-${compound.toLowerCase()}`} title={compound} aria-label={compound}>
+			{TYRE_LETTER[compound] ?? compound.slice(0, 1)}
+		</span>
+	);
+}
+
 function MiniSectorCodes({segments}) {
 	return (segments ?? []).map((code, index) => (
 		<span key={index} className={`mini-sector ${MINI_SECTOR_CLASS[code] ?? 'mini-none'}`}/>
@@ -198,84 +304,117 @@ function Badges({row, facts, blueFlag}) {
  */
 export default function LeaderboardTable({rows, sessionType, stale, session = null, feed = [], laps = [], scheduledLaps = null, clock = NO_CLOCK}) {
 	const now = useBroadcastNow(clock);
+	const towerRef = useRef(null);
+	const width = useWidth(towerRef);
 	const isRace = sessionType === 'Race';
 	const ordered = [...rows].sort(byPosition);
+	const slideRef = useRowSlide(ordered.map(row => row.driverNumber).join(','));
 	const blueFlags = lastBlueFlags(feed);
 	const leaderLap = ordered.find(row => row.position === 1)?.lapNumber;
 	const progressByDriver = new Map(laps.map(progress => [progress.driverNumber, progress]));
+	const showName = width === 0 || width >= NAME_FROM_PX;
+	const showTeam = width === 0 || width >= TEAM_FROM_PX;
+	const grid = session?.phase === 'NOT_STARTED';
+
+	// Every column has a fixed width, so a time that changes or a badge that comes never moves a
+	// border or wraps a row. The badges take what is left. Position and driver stay in view while the
+	// rest scrolls sideways.
+	const columns = [
+		{key: 'position', label: 'Pos', width: 44, sticky: 'sticky-pos'},
+		{key: 'driver', label: 'Driver', width: showName ? 206 : 96, sticky: 'sticky-driver'},
+		{key: 'delta', label: '+/-', width: 44},
+		showTeam && {key: 'team', label: 'Team', width: 140},
+		{key: 'gap', label: 'Gap', width: 86},
+		isRace && {key: 'interval', label: 'Interval', width: 84},
+		{key: 'lap', label: 'Lap', width: 46},
+		{key: 'last-lap', label: 'Last lap', width: 88},
+		{key: 's1', label: 'S1', width: 66},
+		{key: 's2', label: 'S2', width: 66},
+		{key: 's3', label: 'S3', width: 66},
+		{key: 'mini-sectors', label: 'Mini-sectors', width: miniSectorsWidth(miniSectorCounts(rows, laps))},
+		{key: 'live-sectors', label: 'Lap now', width: 184},
+		{key: 'tyre', label: 'Tyre', width: 48},
+		{key: 'tyre-age', label: 'Age', width: 44},
+		{key: 'pits', label: 'Pits', width: 44},
+		{key: 'badges', label: '', width: null}
+	].filter(Boolean);
+	const minWidth = columns.reduce((total, column) => total + (column.width ?? 120), 0);
 
 	const blueFlagOn = driverNumber => {
 		const at = blueFlags.get(driverNumber);
 		return at !== undefined && now != null && now >= at && now - at < BLUE_FLAG_MS;
 	};
 
+	const cellsOf = (row, facts) => {
+		const sectors = [row.sector1, row.sector2, row.sector3];
+		return {
+			position: <td key="position" className="position sticky-pos">{cell(row.position)}</td>,
+			driver: (
+				<td key="driver" className="driver sticky-driver">
+					<span className="colour" style={{background: `#${row.teamColour ?? '888888'}`}}/>
+					<span className="driver-number">{row.driverNumber}</span>
+					<strong>{cell(row.code)}</strong>
+					{showName && <span className="driver-name">{cell(row.fullName)}</span>}
+				</td>
+			),
+			delta: <td key="delta" className={deltaClass(row.positionDelta)}>{formatDelta(row.positionDelta)}</td>,
+			team: <td key="team" className="team">{cell(row.teamName)}</td>,
+			gap: <td key="gap" className="gap">{gapCellText(row, sessionType, facts)}</td>,
+			interval: <td key="interval" className="interval">{cell(row.interval)}</td>,
+			lap: <td key="lap" className="lap">{cell(row.lapNumber)}</td>,
+			'last-lap': <td key="last-lap" className={`last-lap ${lastLapClass(row, session, facts)}`.trim()}>{cell(row.lastLap)}</td>,
+			...Object.fromEntries(sectors.map((time, index) => [`s${index + 1}`, (
+				<td key={`s${index + 1}`} className={`s${index + 1} ${sectorClass(time, index, session, facts)}`.trim()}>
+					{cell(time)}
+				</td>
+			)])),
+			'mini-sectors': <td key="mini-sectors" className="mini-sectors"><MiniSectors row={row}/></td>,
+			'live-sectors': (
+				<td key="live-sectors" className="live-sectors">
+					<LiveSectors row={row} progress={progressByDriver.get(row.driverNumber)} session={session} facts={facts}/>
+				</td>
+			),
+			tyre: <td key="tyre" className="tyre"><TyreMark tyre={row.tyre}/></td>,
+			'tyre-age': <td key="tyre-age" className="tyre-age">{cell(row.tyreAge)}</td>,
+			pits: <td key="pits" className="pits">{cell(row.pitStops)}</td>,
+			badges: <td key="badges" className="badges"><Badges row={row} facts={facts} blueFlag={blueFlagOn(row.driverNumber)}/></td>
+		};
+	};
+
 	return (
-		<div className="tower">
+		<div className="tower" ref={towerRef}>
 			<div className="tower-header">
-				<h2>{session?.phase === 'NOT_STARTED' ? 'Grid' : 'Timing'}</h2>
+				<h3 className={grid ? 'tower-mode is-grid' : 'tower-mode'}>{grid ? 'Grid' : 'Timing'}</h3>
 				{isRace && leaderLap != null && (
 					<span className="lap-counter">{scheduledLaps != null ? `LAP ${Math.min(leaderLap, scheduledLaps)}/${scheduledLaps}` : `LAP ${leaderLap}`}</span>
 				)}
 			</div>
-			<table className={stale ? 'leaderboard stale' : 'leaderboard'}>
-				<thead>
-				<tr>
-					<th>Pos</th>
-					<th>+/-</th>
-					<th>No</th>
-					<th>Driver</th>
-					<th>Team</th>
-					<th>Gap</th>
-					{isRace && <th>Interval</th>}
-					<th>Lap</th>
-					<th>Last lap</th>
-					<th>S1</th>
-					<th>S2</th>
-					<th>S3</th>
-					<th>Mini-sectors</th>
-					<th>Lap now</th>
-					<th>Tyre</th>
-					<th>Age</th>
-					<th>Pits</th>
-					<th/>
-				</tr>
-				</thead>
-				<tbody>
-				{ordered.map(row => {
-					const facts = session?.drivers?.[row.driverNumber];
-					const sectors = [row.sector1, row.sector2, row.sector3];
-					return (
-						<tr key={row.driverNumber} className={rowClass(row, session)}>
-							<td className="position">{cell(row.position)}</td>
-							<td className="delta">{formatDelta(row.positionDelta)}</td>
-							<td className="number">{row.driverNumber}</td>
-							<td className="driver">
-								<span className="colour" style={{background: `#${row.teamColour ?? '888888'}`}}/>
-								<strong>{cell(row.code)}</strong> {cell(row.fullName)}
-							</td>
-							<td className="team">{cell(row.teamName)}</td>
-							<td className="gap">{gapCellText(row, sessionType, facts)}</td>
-							{isRace && <td className="interval">{cell(row.interval)}</td>}
-							<td className="lap">{cell(row.lapNumber)}</td>
-							<td className={`last-lap ${lastLapClass(row, session, facts)}`.trim()}>{cell(row.lastLap)}</td>
-							{sectors.map((time, index) => (
-								<td key={index} className={`s${index + 1} ${sectorClass(time, index, session, facts)}`.trim()}>
-									{cell(time)}
-								</td>
-							))}
-							<td className="mini-sectors"><MiniSectors row={row}/></td>
-							<td className="live-sectors">
-								<LiveSectors row={row} progress={progressByDriver.get(row.driverNumber)} session={session} facts={facts}/>
-							</td>
-							<td className="tyre">{cell(row.tyre)}</td>
-							<td className="tyre-age">{cell(row.tyreAge)}</td>
-							<td className="pits">{cell(row.pitStops)}</td>
-							<td className="badges"><Badges row={row} facts={facts} blueFlag={blueFlagOn(row.driverNumber)}/></td>
-						</tr>
-					);
-				})}
-				</tbody>
-			</table>
+			<div className="tower-scroll">
+				<table className={stale ? 'leaderboard stale' : 'leaderboard'} style={{minWidth}}>
+					<colgroup>
+						{columns.map(column => <col key={column.key} style={column.width ? {width: column.width} : undefined}/>)}
+					</colgroup>
+					<thead>
+					<tr>
+						{columns.map(column => (
+							<th key={column.key} scope="col" className={[`col-${column.key}`, column.sticky].filter(Boolean).join(' ')}>
+								{column.label}
+							</th>
+						))}
+					</tr>
+					</thead>
+					<tbody>
+					{ordered.map(row => {
+						const cells = cellsOf(row, session?.drivers?.[row.driverNumber]);
+						return (
+							<tr key={row.driverNumber} ref={slideRef(row.driverNumber)} className={rowClass(row, session)}>
+								{columns.map(column => cells[column.key])}
+							</tr>
+						);
+					})}
+					</tbody>
+				</table>
+			</div>
 		</div>
 	);
 }

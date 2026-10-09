@@ -93,11 +93,12 @@ export default function FeedPanel({feed, rows}) {
 
 	return (
 		<section className="feed-panel">
-			<div className="feed-filters">
+			<div className="feed-filters" role="group" aria-label="Filter the feed">
 				{FILTERS.map(option => (
 					<button
 						key={option.label}
 						type="button"
+						className="chip"
 						aria-pressed={option === filter}
 						onClick={() => setFilter(option)}
 					>
@@ -116,6 +117,7 @@ export default function FeedPanel({feed, rows}) {
 					</li>
 				))}
 			</ol>
+			{shown.length === 0 && <p className="empty-note">{newestFirst.length === 0 ? 'No messages yet' : 'Nothing of this kind yet'}</p>}
 		</section>
 	);
 }

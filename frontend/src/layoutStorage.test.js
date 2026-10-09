@@ -1,8 +1,9 @@
 import {describe, it, expect, vi, beforeEach, afterEach} from 'vitest';
 import {LAYOUT_STORAGE_KEY, clearLayout, readLayout, writeLayout} from './layoutStorage.js';
 import {DEFAULT_LAYOUT} from './blocks.js';
+import {moveBlock} from './layoutModel.js';
 
-const MOVED = DEFAULT_LAYOUT.map(item => item.i === 'timing-tower' ? {...item, x: 5, w: 7} : item);
+const MOVED = moveBlock(DEFAULT_LAYOUT, 'timing-tower', {kind: 'swap', id: 'track-map'});
 
 describe('layoutStorage', () => {
 	beforeEach(() => {
@@ -13,14 +14,14 @@ describe('layoutStorage', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('usesTheV1Key', () => {
-		expect(LAYOUT_STORAGE_KEY).toBe('f1.layout.v1');
+	it('usesTheV2Key', () => {
+		expect(LAYOUT_STORAGE_KEY).toBe('f1.layout.v2');
 	});
 
 	it('readsAPreviouslySavedLayout', () => {
 		writeLayout(MOVED);
 
-		expect(localStorage.getItem('f1.layout.v1')).not.toBeNull();
+		expect(localStorage.getItem('f1.layout.v2')).not.toBeNull();
 		expect(readLayout()).toEqual(MOVED);
 	});
 
@@ -28,55 +29,41 @@ describe('layoutStorage', () => {
 		expect(readLayout()).toEqual(DEFAULT_LAYOUT);
 	});
 
+	it('aV1GridIsNotReadAsALayout', () => {
+		localStorage.setItem('f1.layout.v1', JSON.stringify([{i: 'timing-tower', x: 0, y: 0, w: 7, h: 16}]));
+
+		expect(readLayout()).toEqual(DEFAULT_LAYOUT);
+	});
+
 	it('corruptJsonGivesTheDefaultLayout', () => {
-		localStorage.setItem('f1.layout.v1', '[{"i":"timing-tower",');
+		localStorage.setItem('f1.layout.v2', '{"columns":[');
 
 		expect(readLayout()).toEqual(DEFAULT_LAYOUT);
 	});
 
 	it('jsonThatIsNotALayoutGivesTheDefaultLayout', () => {
-		for (const text of ['{"i":"timing-tower"}', '[{"i":"timing-tower","x":"left"}]', 'null', '42']) {
-			localStorage.setItem('f1.layout.v1', text);
+		const texts = [
+			'null', '42', '[]', '{"columns":[]}', '{"columns":"left"}',
+			'{"columns":[{"size":-1,"blocks":[{"id":"timing-tower","size":1}]}]}',
+			'{"columns":[{"size":1,"blocks":[{"id":"timing-tower","size":"tall"}]}]}'
+		];
+		for (const text of texts) {
+			localStorage.setItem('f1.layout.v2', text);
 
 			expect(readLayout(), text).toEqual(DEFAULT_LAYOUT);
 		}
 	});
 
-	it('wrongVersionKeyGivesTheDefaultLayout', () => {
-		localStorage.setItem('f1.layout.v2', JSON.stringify(MOVED));
-
-		expect(readLayout()).toEqual(DEFAULT_LAYOUT);
-	});
-
-	it('savedLayoutDropsUnknownBlocksAndGivesMissingBlocksTheirDefaultPlace', () => {
-		const saved = [
-			...MOVED.filter(item => item.i !== 'results'),
-			{i: 'no-such-block', x: 0, y: 40, w: 2, h: 2}
-		];
-		localStorage.setItem('f1.layout.v1', JSON.stringify(saved));
-
-		const layout = readLayout();
-
-		expect(layout.map(item => item.i).sort()).toEqual(DEFAULT_LAYOUT.map(item => item.i).sort());
-		expect(layout.find(item => item.i === 'timing-tower')).toEqual({i: 'timing-tower', x: 5, y: 2, w: 7, h: 16});
-		expect(layout.find(item => item.i === 'results')).toEqual(DEFAULT_LAYOUT.find(item => item.i === 'results'));
-	});
-
-	it('writeKeepsOnlyThePlaceAndTheSize', () => {
-		writeLayout(MOVED.map(item => ({...item, moved: false, static: false, minW: 2})));
-
-		expect(JSON.parse(localStorage.getItem('f1.layout.v1'))).toEqual(MOVED);
-	});
-
-	it('clearRemovesTheKey', () => {
+	it('clearRemovesTheSavedLayout', () => {
 		writeLayout(MOVED);
 
 		clearLayout();
 
-		expect(localStorage.getItem('f1.layout.v1')).toBeNull();
+		expect(localStorage.getItem('f1.layout.v2')).toBeNull();
+		expect(readLayout()).toEqual(DEFAULT_LAYOUT);
 	});
 
-	it('writeAndReadThrowingDoNotEscapeTheFunction', () => {
+	it('throwingStorageNeverThrows', () => {
 		const denied = () => {
 			throw new DOMException('storage is disabled', 'SecurityError');
 		};
@@ -84,13 +71,8 @@ describe('layoutStorage', () => {
 		vi.spyOn(Storage.prototype, 'setItem').mockImplementation(denied);
 		vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(denied);
 
-		let layout;
-		expect(() => {
-			layout = readLayout();
-		}).not.toThrow();
-		expect(layout).toEqual(DEFAULT_LAYOUT);
+		expect(readLayout()).toEqual(DEFAULT_LAYOUT);
 		expect(() => writeLayout(MOVED)).not.toThrow();
 		expect(() => clearLayout()).not.toThrow();
-		expect(Storage.prototype.setItem).toHaveBeenCalled();
 	});
 });

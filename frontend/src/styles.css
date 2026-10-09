@@ -1,85 +1,1342 @@
+/* ==========================================================================
+   Tokens. Dark only: a pit wall screen, red as the one loud colour, timing
+   colours as the broadcast paints them (purple = best of the session, green =
+   the driver's own best, yellow = slower).
+   ========================================================================== */
+
+:root {
+	--red: #e10600;
+	--red-hot: #ff2a1a;
+	--red-deep: #7a0400;
+	--bg: #0a0a0f;
+	--panel: #14141c;
+	--panel-2: #1b1b25;
+	--panel-3: #262633;
+	--row-alt: #17171f;
+	--line: #2a2a37;
+	--line-2: #3a3a4a;
+	--text: #f4f4f6;
+	--muted: #9b9bab;
+	--faint: #60606f;
+	--purple: #b94dff;
+	--green: #1ed760;
+	--yellow: #ffd12e;
+	--orange: #ff8a1f;
+	--blue: #2f8cff;
+	--loss: #ff4d4d;
+	--font: 'Titillium Web', 'Segoe UI', system-ui, sans-serif;
+	--mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+	--cut: 10px;
+	--chamfer: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
+	--chamfer-small: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+	--ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+	color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html {
+	-webkit-text-size-adjust: 100%;
+}
+
 body {
 	margin: 0;
-	padding: 2rem;
-	background: #12121a;
-	color: #f2f2f2;
-	font-family: system-ui, sans-serif;
+	min-width: 320px;
+	background:
+		radial-gradient(ellipse 60% 40% at 0 0, rgba(225, 6, 0, 0.12), transparent 70%),
+		repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.012) 0 2px, transparent 2px 6px),
+		var(--bg);
+	background-attachment: fixed;
+	color: var(--text);
+	font-family: var(--font);
+	font-size: 14px;
+	line-height: 1.4;
+	scrollbar-color: var(--line-2) transparent;
 }
 
-h1 {
-	font-size: 1.4rem;
+h1,
+h2,
+h3 {
+	margin: 0;
 }
 
+button,
+input {
+	font: inherit;
+	color: inherit;
+}
+
+:focus-visible {
+	outline: 2px solid var(--red-hot);
+	outline-offset: 2px;
+}
+
+::selection {
+	background: var(--red);
+	color: #fff;
+}
+
+.empty-note {
+	margin: 0;
+	padding: 1.2rem 0.8rem;
+	color: var(--faint);
+	font-size: 0.8rem;
+	font-style: italic;
+	letter-spacing: 0.04em;
+	text-align: center;
+	text-transform: uppercase;
+}
+
+/* ==========================================================================
+   Buttons and chips. Chamfered corners stand in for rounded ones; the clip
+   would cut a focus outline, so focus shows as an inset ring.
+   ========================================================================== */
+
+.btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+	height: 38px;
+	padding: 0 1.1rem;
+	border: 0;
+	background: var(--panel-3);
+	color: var(--text);
+	font-size: 0.8rem;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	clip-path: var(--chamfer);
+	cursor: pointer;
+	transition: background 0.15s, color 0.15s, transform 0.1s;
+}
+
+.btn:hover {
+	background: var(--line-2);
+}
+
+.btn:active {
+	transform: translateY(1px);
+}
+
+.btn:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 2px var(--text);
+}
+
+.btn:disabled {
+	cursor: default;
+	opacity: 0.55;
+}
+
+.btn-primary {
+	background: var(--red);
+	color: #fff;
+}
+
+.btn-primary:hover {
+	background: var(--red-hot);
+}
+
+.btn-ghost {
+	background: transparent;
+	color: var(--muted);
+	box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+.btn-ghost:hover {
+	background: var(--panel-3);
+	color: var(--text);
+}
+
+.btn-small {
+	height: 30px;
+	padding: 0 0.85rem;
+	font-size: 0.72rem;
+	--cut: 7px;
+}
+
+.btn-icon {
+	display: inline-block;
+	flex: none;
+	width: 14px;
+	height: 14px;
+	background: currentColor;
+}
+
+.icon-restart {
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M13.5 8a5.5 5.5 0 1 1-1.6-3.9' fill='none' stroke='%23000' stroke-width='2'/%3E%3Cpath d='M14.5 1.5v4.5H10z'/%3E%3C/svg%3E") center / contain no-repeat;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M13.5 8a5.5 5.5 0 1 1-1.6-3.9' fill='none' stroke='%23000' stroke-width='2'/%3E%3Cpath d='M14.5 1.5v4.5H10z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.icon-speaker {
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 5.5h3.5L9 2v12l-4.5-3.5H1z'/%3E%3Cpath d='M11 5a4 4 0 0 1 0 6M12.8 3a7 7 0 0 1 0 10' fill='none' stroke='%23000' stroke-width='1.6'/%3E%3C/svg%3E") center / contain no-repeat;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 5.5h3.5L9 2v12l-4.5-3.5H1z'/%3E%3Cpath d='M11 5a4 4 0 0 1 0 6M12.8 3a7 7 0 0 1 0 10' fill='none' stroke='%23000' stroke-width='1.6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.is-spinning {
+	animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.chip {
+	height: 26px;
+	padding: 0 0.7rem;
+	border: 0;
+	background: var(--panel-3);
+	color: var(--muted);
+	font-size: 0.7rem;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	clip-path: var(--chamfer-small);
+	cursor: pointer;
+	transition: background 0.15s, color 0.15s;
+}
+
+.chip:hover {
+	background: var(--line-2);
+	color: var(--text);
+}
+
+.chip[aria-pressed='true'] {
+	background: var(--red);
+	color: #fff;
+}
+
+.chip:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 2px var(--text);
+}
+
+/* ==========================================================================
+   Page frame: the top bar, the session strip, the dashboard under them.
+   ========================================================================== */
+
+.app {
+	display: flex;
+	flex-direction: column;
+	min-height: 100dvh;
+}
+
+.appbar {
+	position: sticky;
+	top: 0;
+	z-index: 40;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.6rem 1.25rem;
+	padding: 0.6rem 1rem;
+	background: rgba(10, 10, 15, 0.92);
+	backdrop-filter: blur(8px);
+	border-bottom: 1px solid var(--line);
+	box-shadow: inset 0 -2px 0 0 var(--red-deep);
+}
+
+.brand {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	font-size: 1.35rem;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+.brand-mark {
+	width: 26px;
+	height: 18px;
+	background:
+		linear-gradient(var(--red), var(--red)) 0 0 / 100% 5px no-repeat,
+		linear-gradient(var(--red), var(--red)) 0 13px / 70% 5px no-repeat;
+	transform: skewX(-24deg);
+}
+
+.brand-f1 {
+	font-weight: 900;
+	font-style: italic;
+	letter-spacing: -0.02em;
+}
+
+.brand-name {
+	color: var(--muted);
+	font-size: 0.8em;
+	font-weight: 600;
+	letter-spacing: 0.22em;
+	text-transform: uppercase;
+}
+
+.appbar-controls {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.6rem;
+	min-width: 0;
+}
+
+.restart {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.6rem;
+	min-width: 0;
+}
+
+.restart-error {
+	color: var(--loss);
+	font-size: 0.8rem;
+}
+
+/* The broadcast status. A live broadcast pulses; a fault is outlined in red. */
 .status {
-	color: #9aa0a6;
-	font-size: 0.9rem;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+	margin: 0 0 0 auto;
+	height: 28px;
+	padding: 0 0.75rem;
+	background: var(--panel-3);
+	color: var(--muted);
+	font-size: 0.72rem;
+	font-weight: 700;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	clip-path: var(--chamfer-small);
+}
+
+.status-dot {
+	width: 8px;
+	height: 8px;
+	background: currentColor;
+	transform: rotate(45deg);
+}
+
+.status-live {
+	background: var(--red);
+	color: #fff;
+}
+
+.status-live .status-dot {
+	animation: pulse 1.2s ease-in-out infinite;
+}
+
+.status-starting {
+	color: var(--yellow);
+}
+
+.status-reconnecting {
+	color: var(--orange);
+}
+
+.status-reconnecting .status-dot {
+	animation: pulse 0.6s ease-in-out infinite;
+}
+
+.status-finished {
+	color: var(--text);
+}
+
+.status-failed,
+.status-unavailable,
+.status-not-found {
+	background: rgba(225, 6, 0, 0.14);
+	color: var(--loss);
+	box-shadow: inset 0 0 0 1px rgba(255, 77, 77, 0.5);
+}
+
+@keyframes pulse {
+	50% {
+		opacity: 0.25;
+	}
+}
+
+/* ==========================================================================
+   Session picker: a button and a filtered list of sessions by meeting.
+   ========================================================================== */
+
+.picker {
+	position: relative;
+	flex: 0 1 380px;
+	min-width: 0;
+}
+
+.picker-button {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	width: 100%;
+	height: 38px;
+	padding: 0 0.8rem 0 0.9rem;
+	border: 0;
+	background: var(--panel-2);
+	box-shadow: inset 3px 0 0 var(--red), inset 0 0 0 1px var(--line);
+	text-align: left;
+	clip-path: var(--chamfer);
+	cursor: pointer;
+}
+
+.picker-button:hover {
+	background: var(--panel-3);
+}
+
+.picker-button:focus-visible {
+	outline: none;
+	box-shadow: inset 3px 0 0 var(--red), inset 0 0 0 2px var(--text);
+}
+
+.picker-value {
+	display: flex;
+	flex: 1;
+	align-items: baseline;
+	gap: 0.5rem;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.picker-meeting {
+	font-weight: 900;
+	font-style: italic;
+	text-transform: uppercase;
+	letter-spacing: 0.02em;
+}
+
+.picker-session {
+	overflow: hidden;
+	color: var(--text);
+	text-overflow: ellipsis;
+}
+
+.picker-year {
+	margin-left: auto;
+	color: var(--faint);
+	font-family: var(--mono);
+	font-size: 0.75rem;
+}
+
+.picker-placeholder {
+	flex: 1;
+	color: var(--muted);
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+.picker-chevron {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	margin-top: -4px;
+	border-right: 2px solid var(--muted);
+	border-bottom: 2px solid var(--muted);
+	transform: rotate(45deg);
+	transition: transform 0.2s var(--ease), margin 0.2s var(--ease);
+}
+
+.picker-button[aria-expanded='true'] .picker-chevron {
+	margin-top: 4px;
+	transform: rotate(-135deg);
+}
+
+.picker-panel {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	z-index: 60;
+	display: flex;
+	flex-direction: column;
+	width: max(100%, 380px);
+	max-width: calc(100vw - 2rem);
+	max-height: min(70vh, 560px);
+	background: var(--panel);
+	border: 1px solid var(--line-2);
+	border-top: 2px solid var(--red);
+	box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+	animation: drop-in 0.16s var(--ease);
+}
+
+@keyframes drop-in {
+	from {
+		opacity: 0;
+		transform: translateY(-6px);
+	}
+}
+
+.picker-filter {
+	margin: 0.6rem;
+	height: 34px;
+	padding: 0 0.7rem;
+	border: 0;
+	background: var(--bg);
+	box-shadow: inset 0 0 0 1px var(--line-2);
+	outline: none;
+}
+
+.picker-filter:focus {
+	box-shadow: inset 0 0 0 1px var(--red);
+}
+
+.picker-filter::placeholder {
+	color: var(--faint);
+}
+
+.picker-list {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding-bottom: 0.4rem;
+	overscroll-behavior: contain;
+}
+
+.picker-group-label {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	padding: 0.35rem 0.8rem;
+	background: var(--panel);
+	color: var(--muted);
+	font-size: 0.7rem;
+	font-weight: 700;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	border-bottom: 1px solid var(--line);
+}
+
+.picker-option {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	padding: 0.4rem 0.8rem 0.4rem 1rem;
+	cursor: pointer;
+	box-shadow: inset 3px 0 0 transparent;
+}
+
+.picker-option.is-active {
+	background: var(--panel-3);
+}
+
+.picker-option.is-selected {
+	box-shadow: inset 3px 0 0 var(--red);
+}
+
+.picker-option-name {
+	flex: 1;
+	font-weight: 600;
+}
+
+.picker-option-day {
+	color: var(--faint);
+	font-family: var(--mono);
+	font-size: 0.72rem;
+}
+
+.picker-empty {
+	padding: 1rem;
+	color: var(--muted);
+	font-style: italic;
+	text-align: center;
+}
+
+.type-tag {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	width: 20px;
+	height: 18px;
+	background: var(--panel-3);
+	color: var(--text);
+	font-size: 0.68rem;
+	font-weight: 900;
+	clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+}
+
+.type-r {
+	background: var(--red);
+	color: #fff;
+}
+
+.type-q {
+	background: var(--purple);
+	color: #fff;
+}
+
+.type-s {
+	background: var(--orange);
+	color: #000;
+}
+
+/* ==========================================================================
+   Session strip: name, track flag, countdown, weather. Its bottom edge takes
+   the colour of the track flag.
+   ========================================================================== */
+
+.session-strip {
+	padding: 0.5rem 1rem 0;
+}
+
+.session-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 1.4rem;
+	min-height: 58px;
+	padding: 0.45rem 1rem;
+	background: linear-gradient(90deg, var(--panel-2), var(--panel) 60%);
+	box-shadow: inset 4px 0 0 var(--red), inset 0 -3px 0 var(--strip-flag, var(--line));
+	clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%);
+}
+
+.session-header:has(.flag-green) {
+	--strip-flag: #00a651;
+}
+
+.session-header:has(.flag-yellow, .flag-double-yellow, .flag-sc, .flag-vsc, .flag-vsc-ending) {
+	--strip-flag: var(--yellow);
+}
+
+.session-header:has(.flag-red) {
+	--strip-flag: var(--red);
+}
+
+.session-header:has(.flag-chequered) {
+	--strip-flag: #fff;
+}
+
+.session-title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 0.6rem;
+	min-width: 0;
+}
+
+.session-title-empty {
+	color: var(--muted);
+	font-weight: 600;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+}
+
+.session-country {
+	font-size: 1.6rem;
+	font-weight: 900;
+	font-style: italic;
+	line-height: 1.05;
+	letter-spacing: 0.01em;
+	text-transform: uppercase;
+}
+
+.session-name {
+	color: var(--red-hot);
+	font-size: 1rem;
+	font-weight: 700;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+}
+
+.session-meta {
+	color: var(--muted);
+	font-size: 0.8rem;
+}
+
+.session-status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.track-flag {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+	height: 30px;
+	padding: 0 0.8rem;
+	background: var(--panel-3);
+	font-size: 0.8rem;
+	font-weight: 900;
+	letter-spacing: 0.1em;
+	clip-path: var(--chamfer-small);
+}
+
+.track-flag-swatch {
+	width: 12px;
+	height: 12px;
+	background: currentColor;
+}
+
+.flag-green {
+	background: #00a651;
+	color: #fff;
+}
+
+.flag-yellow,
+.flag-sc,
+.flag-vsc,
+.flag-vsc-ending {
+	background: var(--yellow);
+	color: #111;
+}
+
+.flag-vsc-ending {
+	opacity: 0.75;
+}
+
+.flag-double-yellow {
+	background: repeating-linear-gradient(135deg, var(--yellow) 0 14px, #111 14px 18px);
+	color: #111;
+	text-shadow: 0 0 4px var(--yellow), 0 0 4px var(--yellow);
+}
+
+.flag-red {
+	background: var(--red);
+	color: #fff;
+	animation: pulse 1.4s ease-in-out infinite;
+}
+
+.flag-chequered {
+	background: #fff;
+	color: #111;
+}
+
+.flag-chequered .track-flag-swatch {
+	background: repeating-conic-gradient(#111 0 25%, #fff 0 50%) 0 0 / 6px 6px;
+	box-shadow: 0 0 0 1px #111;
+}
+
+.yellow-sectors {
+	padding: 0.15rem 0.5rem;
+	color: var(--yellow);
+	font-size: 0.8rem;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	box-shadow: inset 0 0 0 1px rgba(255, 209, 46, 0.45);
+}
+
+.session-timer {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.session-part {
+	padding: 0.1rem 0.45rem;
+	background: var(--purple);
+	color: #fff;
+	font-weight: 900;
+	font-style: italic;
+}
+
+.session-clock {
+	font-family: var(--mono);
+	font-size: 1.5rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.02em;
+}
+
+.weather {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.3rem 0.9rem;
+	margin-left: auto;
+	color: var(--text);
+	font-family: var(--mono);
+	font-size: 0.8rem;
+}
+
+.weather-label {
+	color: var(--faint);
+	font-family: var(--font);
+	font-size: 0.7rem;
+	font-weight: 700;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+
+.rain {
+	color: var(--blue);
+	font-family: var(--font);
+	font-weight: 700;
+	text-transform: uppercase;
+}
+
+/* ==========================================================================
+   Dashboard: the tiles, their splitters and the marks of a drag.
+   ========================================================================== */
+
+.dashboard {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+	padding: 0.4rem 1rem 1rem;
+}
+
+.dashboard-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 1rem;
+	min-height: 34px;
+	padding-bottom: 0.4rem;
+}
+
+.dashboard-hint {
+	color: var(--faint);
+	font-size: 0.72rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+.tiles {
+	position: relative;
+}
+
+.tile {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	background: var(--panel);
+	box-shadow: inset 0 0 0 1px var(--line);
+	clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+}
+
+.tile-head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 0.55rem;
+	height: 34px;
+	padding: 0 1rem 0 0.75rem;
+	background: linear-gradient(90deg, var(--panel-2), var(--panel));
+	border-bottom: 1px solid var(--line);
+	user-select: none;
+}
+
+.tile-head.is-handle {
+	cursor: grab;
+	touch-action: none;
+}
+
+.tile-head.is-handle:hover {
+	background: linear-gradient(90deg, var(--panel-3), var(--panel));
+}
+
+.tile-grip {
+	width: 8px;
+	height: 14px;
+	background: radial-gradient(circle, var(--faint) 1.2px, transparent 1.6px) 0 0 / 4px 4px;
+}
+
+.tile-head.is-handle:hover .tile-grip {
+	background-image: radial-gradient(circle, var(--red-hot) 1.2px, transparent 1.6px);
+}
+
+.tile-title {
+	display: flex;
+	align-items: center;
+	gap: 0.55rem;
+	font-size: 0.8rem;
+	font-weight: 900;
+	font-style: italic;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+}
+
+.tile-title::before {
+	content: '';
+	width: 14px;
+	height: 4px;
+	background: var(--red);
+	transform: skewX(-30deg);
+}
+
+.tile-body {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+
+.block {
+	height: 100%;
+}
+
+/* Side by side: every tile sits where its style puts it and slides to a new place. */
+.tiles.mode-tiling {
+	flex: 1;
+	min-height: 540px;
+}
+
+.mode-tiling .tile {
+	position: absolute;
+	transition: left 0.32s var(--ease), top 0.32s var(--ease), width 0.32s var(--ease), height 0.32s var(--ease), opacity 0.2s;
+}
+
+.tiles.is-resizing .tile {
+	transition: none;
+}
+
+.tiles.is-dragging,
+.tiles.is-dragging * {
+	cursor: grabbing !important;
+	user-select: none;
+}
+
+.tile.is-lifted {
+	opacity: 0.35;
+}
+
+.tile.is-swap-target {
+	box-shadow: inset 0 0 0 2px var(--red), inset 0 0 40px rgba(225, 6, 0, 0.25);
+}
+
+.tile.is-swap-target::after {
+	content: 'Swap';
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	padding: 0.3rem 0.9rem;
+	background: var(--red);
+	color: #fff;
+	font-weight: 900;
+	font-style: italic;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	transform: translate(-50%, -50%);
+	clip-path: var(--chamfer-small);
+	pointer-events: none;
+}
+
+.drop-mark {
+	position: absolute;
+	z-index: 5;
+	background: var(--red);
+	box-shadow: 0 0 16px 2px rgba(225, 6, 0, 0.7);
+	pointer-events: none;
+	animation: pulse 0.9s ease-in-out infinite;
+}
+
+.drop-mark-row {
+	transform: scaleY(0.5);
+}
+
+.drop-mark-column {
+	transform: scaleX(0.5);
+}
+
+.drag-ghost {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: 100;
+	padding: 0.35rem 0.9rem;
+	background: var(--red);
+	color: #fff;
+	font-size: 0.8rem;
+	font-weight: 900;
+	font-style: italic;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+	clip-path: var(--chamfer-small);
+	pointer-events: none;
+}
+
+.splitter {
+	position: absolute;
+	z-index: 4;
+	touch-action: none;
+}
+
+.splitter::after {
+	content: '';
+	position: absolute;
+	background: var(--red);
+	opacity: 0;
+	transition: opacity 0.15s;
+}
+
+.splitter-columns {
+	cursor: col-resize;
+}
+
+.splitter-columns::after {
+	top: 0;
+	bottom: 0;
+	left: calc(50% - 1px);
+	width: 2px;
+}
+
+.splitter-blocks {
+	cursor: row-resize;
+}
+
+.splitter-blocks::after {
+	top: calc(50% - 1px);
+	right: 0;
+	left: 0;
+	height: 2px;
+}
+
+.splitter:hover::after,
+.splitter:focus-visible::after,
+.tiles.is-resizing .splitter::after {
+	opacity: 1;
+}
+
+.splitter:focus-visible {
+	outline: none;
+}
+
+/* Stacked: the tower across the top, the other panels two by two under it. */
+.tiles.mode-stack {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.mode-stack .tile-timing-tower {
+	grid-column: 1 / -1;
+}
+
+.mode-stack .tile-track-map,
+.mode-stack .tile-race-control-feed,
+.mode-stack .tile-team-radio {
+	height: 380px;
+}
+
+.mode-stack .tile-results {
+	max-height: 520px;
+}
+
+.mode-stack .tile-timing-tower .tile-body,
+.mode-tabs .tile-timing-tower .tile-body {
+	overflow: visible;
+}
+
+/* A phone: one panel at a time under a row of tabs. */
+.tabbar {
+	position: sticky;
+	top: 0;
+	z-index: 30;
+	display: flex;
+	gap: 2px;
+	margin: 0 -1rem 0.5rem;
+	padding: 0 1rem;
+	overflow-x: auto;
+	background: var(--bg);
+	border-bottom: 1px solid var(--line);
+	scrollbar-width: none;
+}
+
+.tab {
+	flex: none;
+	height: 40px;
+	padding: 0 0.9rem;
+	border: 0;
+	background: transparent;
+	color: var(--muted);
+	font-size: 0.75rem;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	box-shadow: inset 0 -3px 0 transparent;
+	cursor: pointer;
+}
+
+.tab[aria-selected='true'] {
+	color: var(--text);
+	box-shadow: inset 0 -3px 0 var(--red);
+}
+
+.tab:focus-visible {
+	outline: none;
+	background: var(--panel-2);
+}
+
+.mode-tabs .tile {
+	clip-path: none;
+}
+
+.mode-tabs .tile-head {
+	display: none;
+}
+
+.mode-tabs .tile.is-hidden {
+	display: none;
+}
+
+.mode-tabs .tile-track-map,
+.mode-tabs .tile-race-control-feed,
+.mode-tabs .tile-team-radio {
+	height: max(360px, calc(100dvh - 210px));
+}
+
+/* ==========================================================================
+   Timing tower.
+   ========================================================================== */
+
+.tower {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.tower-header {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 0.4rem 0.75rem;
+}
+
+.tower-mode {
+	color: var(--muted);
+	font-size: 0.72rem;
+	font-weight: 700;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+}
+
+.tower-mode.is-grid {
+	padding: 0.1rem 0.5rem;
+	background: var(--yellow);
+	color: #111;
+}
+
+.lap-counter {
+	font-family: var(--mono);
+	font-size: 1.05rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: 0.02em;
+}
+
+.tower-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
 }
 
 .leaderboard {
-	border-collapse: collapse;
-	margin-top: 1rem;
-	min-width: 32rem;
-}
-
-.leaderboard th,
-.leaderboard td {
-	border-bottom: 1px solid #2a2a35;
-	padding: 0.4rem 0.8rem;
-	text-align: left;
-}
-
-.leaderboard .position {
-	font-variant-numeric: tabular-nums;
-	width: 3rem;
+	width: 100%;
+	border-collapse: separate;
+	border-spacing: 0;
+	table-layout: fixed;
+	font-size: 0.85rem;
+	transition: opacity 0.3s;
 }
 
 /* A stale table means the stream is reconnecting: the rows on screen are the last ones received,
    not necessarily current. */
 .leaderboard.stale {
-	opacity: 0.5;
+	opacity: 0.45;
+	filter: grayscale(0.6);
 }
 
-.tower-header {
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	padding: 0 0.8rem;
-}
-
-.tower-header h2 {
-	margin: 0.6rem 0 0;
-	font-size: 1rem;
+.leaderboard th {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	height: 28px;
+	padding: 0 0.5rem;
+	background: var(--panel-2);
+	color: var(--faint);
+	font-size: 0.66rem;
+	font-weight: 700;
+	letter-spacing: 0.12em;
+	text-align: left;
 	text-transform: uppercase;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	border-bottom: 1px solid var(--line-2);
 }
 
-.lap-counter {
-	font-variant-numeric: tabular-nums;
-	font-weight: 600;
+.leaderboard td {
+	--row-bg: var(--panel);
+	height: 32px;
+	padding: 0 0.5rem;
+	background: var(--row-bg);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	border-bottom: 1px solid rgba(42, 42, 55, 0.7);
+	vertical-align: middle;
 }
 
+.leaderboard tbody tr:nth-child(even) td {
+	--row-bg: var(--row-alt);
+}
+
+.leaderboard tbody tr:hover td {
+	--row-bg: var(--panel-3);
+}
+
+.leaderboard .sticky-pos {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+}
+
+.leaderboard .sticky-driver {
+	position: sticky;
+	left: 44px;
+	z-index: 1;
+	box-shadow: 8px 0 10px -8px rgba(0, 0, 0, 0.8);
+}
+
+.leaderboard th.sticky-pos,
+.leaderboard th.sticky-driver {
+	z-index: 3;
+}
+
+.leaderboard .position {
+	font-family: var(--mono);
+	font-size: 0.95rem;
+	font-weight: 700;
+	text-align: center;
+}
+
+.leaderboard th.col-position {
+	text-align: center;
+}
+
+.leaderboard .driver {
+	overflow: hidden;
+}
+
+.colour {
+	display: inline-block;
+	width: 4px;
+	height: 18px;
+	margin-right: 0.45rem;
+	vertical-align: middle;
+	transform: skewX(-12deg);
+}
+
+.driver-number {
+	display: inline-block;
+	width: 1.6rem;
+	color: var(--faint);
+	font-family: var(--mono);
+	font-size: 0.75rem;
+	text-align: right;
+	vertical-align: middle;
+	margin-right: 0.45rem;
+}
+
+.leaderboard .driver strong {
+	font-size: 0.95rem;
+	font-weight: 900;
+	letter-spacing: 0.04em;
+	vertical-align: middle;
+}
+
+.driver-name {
+	margin-left: 0.55rem;
+	color: var(--muted);
+	font-size: 0.8rem;
+	vertical-align: middle;
+}
+
+.leaderboard .team {
+	color: var(--muted);
+	font-size: 0.8rem;
+}
+
+.leaderboard .delta,
 .leaderboard .gap,
 .leaderboard .interval,
+.leaderboard .lap,
 .leaderboard .last-lap,
 .leaderboard .s1,
 .leaderboard .s2,
-.leaderboard .s3 {
+.leaderboard .s3,
+.leaderboard .tyre-age,
+.leaderboard .pits {
+	font-family: var(--mono);
+	font-size: 0.8rem;
 	font-variant-numeric: tabular-nums;
+}
+
+.leaderboard .delta {
+	color: var(--faint);
+	text-align: center;
+}
+
+.leaderboard .delta-up {
+	color: var(--green);
+}
+
+.leaderboard .delta-down {
+	color: var(--loss);
+}
+
+.leaderboard .last-lap {
+	font-weight: 600;
 }
 
 /* Timing colours as broadcast shows them: purple is the best of the session, green the driver's own
    best, white anything else. */
 .leaderboard .best-session {
-	color: #b36bff;
+	color: var(--purple);
+	font-weight: 700;
 }
 
 .leaderboard .best-personal {
-	color: #3ddc84;
+	color: var(--green);
+	font-weight: 700;
 }
 
 .mini-sector-group {
 	display: inline-flex;
 	gap: 1px;
-	margin-right: 4px;
+	margin-right: 6px;
+	vertical-align: middle;
+}
+
+.mini-sector {
+	display: inline-block;
+	width: 5px;
+	height: 12px;
+	transform: skewX(-12deg);
+}
+
+.mini-yellow {
+	background: var(--yellow);
+}
+
+.mini-green {
+	background: var(--green);
+}
+
+.mini-purple {
+	background: var(--purple);
+}
+
+.mini-pit {
+	background: var(--blue);
+}
+
+.mini-none {
+	background: #3c3c4a;
 }
 
 /* The lap in progress: each sector's time above its mini-sectors, a fixed width so the cell does
@@ -87,171 +1344,118 @@ h1 {
 .live-sector {
 	display: inline-flex;
 	flex-direction: column;
+	justify-content: center;
 	gap: 2px;
-	min-width: 48px;
+	width: 50px;
+	height: 26px;
 	margin-right: 4px;
-	vertical-align: top;
+	padding-left: 4px;
+	font-family: var(--mono);
+	font-size: 0.7rem;
+	line-height: 1;
+	vertical-align: middle;
+	box-shadow: inset 2px 0 0 var(--line-2);
 }
 
-.mini-sector {
-	display: inline-block;
-	width: 6px;
-	height: 10px;
-	border-radius: 1px;
+.live-sector .mini-sector-group {
+	margin: 0;
 }
 
-.mini-yellow {
-	background: #f5d547;
+.live-sector .mini-sector {
+	width: 3px;
+	height: 5px;
 }
 
-.mini-green {
-	background: #3ddc84;
+.tyre-mark {
+	display: inline-grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	border: 3px solid var(--faint);
+	border-radius: 50%;
+	font-size: 0.68rem;
+	font-weight: 900;
+	line-height: 1;
+	vertical-align: middle;
 }
 
-.mini-purple {
-	background: #b36bff;
+.tyre-soft {
+	border-color: #da291c;
 }
 
-.mini-pit {
-	background: #4aa3ff;
+.tyre-medium {
+	border-color: var(--yellow);
 }
 
-.mini-none {
-	background: #4a4a55;
+.tyre-hard {
+	border-color: #f0f0ec;
+}
+
+.tyre-intermediate {
+	border-color: #43b02a;
+}
+
+.tyre-wet {
+	border-color: #0067ad;
 }
 
 .badge {
 	display: inline-block;
 	margin-right: 0.25rem;
-	padding: 0 0.3rem;
-	border-radius: 3px;
-	font-size: 0.75rem;
-	font-weight: 600;
+	padding: 0.1rem 0.35rem;
+	font-size: 0.66rem;
+	font-weight: 900;
+	letter-spacing: 0.06em;
+	line-height: 1.3;
+	vertical-align: middle;
+	clip-path: polygon(3px 0, 100% 0, calc(100% - 3px) 100%, 0 100%);
 }
 
 .badge-out {
-	background: #2a2a35;
+	background: var(--panel-3);
+	color: var(--muted);
 }
 
 .badge-blue {
-	background: #1f5fd1;
+	background: var(--blue);
+	color: #fff;
 }
 
 .badge-penalty,
 .badge-investigation {
-	background: #c9a227;
-	color: #12121a;
+	background: var(--orange);
+	color: #111;
 }
 
 .badge-dnf,
 .badge-dns,
 .badge-dsq {
-	background: #8a2b33;
+	background: var(--red-deep);
+	color: #fff;
 }
 
 .badge-black-white {
-	background: linear-gradient(135deg, #f2f2f2 50%, #12121a 50%);
-	color: #e2707a;
+	background: linear-gradient(135deg, #f4f4f6 50%, #111 50%);
+	color: var(--red-hot);
 }
 
 /* Qualifying: the rows that would drop out if the part ended now, and the drivers already out. */
-.leaderboard tr.knockout {
-	background: rgba(226, 112, 122, 0.12);
+.leaderboard tr.knockout td {
+	--row-bg: #2a1214;
 }
 
-.leaderboard tr.eliminated {
-	opacity: 0.45;
+.leaderboard tr.knockout td.position {
+	box-shadow: inset 3px 0 0 var(--red);
 }
 
-.colour {
-	display: inline-block;
-	width: 0.6rem;
-	height: 0.9rem;
-	margin-right: 0.5rem;
-	vertical-align: -0.1rem;
-	border-radius: 2px;
+.leaderboard tr.eliminated td {
+	opacity: 0.4;
 }
 
-.controls {
-	display: flex;
-	align-items: center;
-	gap: 0.75rem;
-}
+/* ==========================================================================
+   Race control feed.
+   ========================================================================== */
 
-.controls button,
-.dashboard-block button {
-	padding: 0.35rem 0.9rem;
-	border: 1px solid #2a2a35;
-	border-radius: 4px;
-	background: #1c1c26;
-	color: #f2f2f2;
-	font: inherit;
-	cursor: pointer;
-}
-
-.controls button:disabled,
-.dashboard-block button:disabled {
-	cursor: default;
-	opacity: 0.5;
-}
-
-.restart-error {
-	margin-left: 0.6rem;
-	color: #e2707a;
-	font-size: 0.85rem;
-}
-
-.dashboard-controls {
-	display: flex;
-	justify-content: flex-end;
-}
-
-/* A box of the grid. The content scrolls inside it, so a small box never spills over its neighbour. */
-.dashboard-block {
-	background: #1a1a24;
-	border: 1px solid #2a2a35;
-	border-radius: 4px;
-	overflow: auto;
-}
-
-/* The wrapper App puts around every block: it fills the box, so a block can scroll a part of itself. */
-.dashboard-block > section {
-	height: 100%;
-	box-sizing: border-box;
-}
-
-.session-header {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 0.4rem 1rem;
-	height: 100%;
-	padding: 0 0.8rem;
-}
-
-.session-title {
-	font-weight: 600;
-}
-
-.track-flag {
-	padding: 0.1rem 0.5rem;
-	border-radius: 3px;
-	font-size: 0.85rem;
-	font-weight: 600;
-}
-
-.session-part,
-.session-clock {
-	font-variant-numeric: tabular-nums;
-	font-weight: 600;
-}
-
-.weather {
-	color: #9aa0a6;
-	font-size: 0.9rem;
-}
-
-/* The feed grows to the end of the session; the filters stay put and the list scrolls under them. */
 .feed-panel {
 	display: flex;
 	flex-direction: column;
@@ -260,9 +1464,11 @@ h1 {
 
 .feed-filters {
 	display: flex;
+	flex: none;
 	flex-wrap: wrap;
-	gap: 0.4rem;
-	padding: 0.5rem 0.8rem;
+	gap: 0.35rem;
+	padding: 0.55rem 0.75rem;
+	border-bottom: 1px solid var(--line);
 }
 
 .feed {
@@ -270,56 +1476,179 @@ h1 {
 	min-height: 0;
 	overflow: auto;
 	margin: 0;
-	padding: 0 0.8rem;
+	padding: 0;
 	list-style: none;
+	overscroll-behavior: contain;
+}
+
+.feed:empty {
+	display: none;
 }
 
 .feed-item {
-	display: flex;
-	gap: 0.6rem;
-	padding: 0.25rem 0;
-	border-bottom: 1px solid #2a2a35;
-	font-size: 0.85rem;
+	display: grid;
+	grid-template-columns: 4.4rem 2.4rem minmax(0, 1fr);
+	gap: 0.5rem;
+	align-items: baseline;
+	padding: 0.4rem 0.75rem;
+	border-bottom: 1px solid rgba(42, 42, 55, 0.7);
+	box-shadow: inset 3px 0 0 var(--kind, var(--line-2));
+	font-size: 0.82rem;
+	animation: feed-in 0.35s var(--ease);
+}
+
+@keyframes feed-in {
+	from {
+		background: rgba(225, 6, 0, 0.18);
+	}
 }
 
 .feed-time,
 .feed-lap {
-	color: #9aa0a6;
+	color: var(--faint);
+	font-family: var(--mono);
+	font-size: 0.72rem;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
 
-.feed-caption {
-	color: #9aa0a6;
+.feed-text {
+	overflow-wrap: anywhere;
 }
+
+.feed-caption {
+	color: var(--faint);
+	font-size: 0.72rem;
+}
+
+.feed-flag,
+.feed-safety_car {
+	--kind: var(--yellow);
+}
+
+.feed-blue_flag,
+.feed-overtake {
+	--kind: var(--blue);
+}
+
+.feed-penalty,
+.feed-lap_deleted {
+	--kind: var(--red);
+}
+
+.feed-investigation {
+	--kind: var(--orange);
+}
+
+.feed-black_and_white {
+	--kind: #f4f4f6;
+}
+
+.feed-pit_stop {
+	--kind: var(--purple);
+}
+
+/* ==========================================================================
+   Team radio.
+   ========================================================================== */
 
 .radio {
 	display: flex;
 	flex-direction: column;
 	height: 100%;
-	padding: 0.5rem 0.8rem;
-	gap: 0.4rem;
 }
 
-.radio-toggle {
-	align-self: flex-start;
+.radio-bar {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 0.75rem;
+	padding: 0.5rem 0.75rem;
+	border-bottom: 1px solid var(--line);
+}
+
+.radio-toggle.is-on {
+	background: var(--red);
+	color: #fff;
+}
+
+.radio-hint {
+	color: var(--faint);
+	font-size: 0.72rem;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
 }
 
 .radio-overlay {
 	display: flex;
+	flex: none;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 0.5rem;
+	gap: 0.3rem 0.55rem;
+	padding: 0.55rem 0.75rem;
+	background: linear-gradient(90deg, color-mix(in srgb, var(--team, #888) 22%, transparent), transparent);
+	box-shadow: inset 4px 0 0 var(--team, #888);
 }
 
 .radio-label {
-	font-size: 0.75rem;
-	font-weight: 700;
-	letter-spacing: 0.05em;
+	padding: 0.05rem 0.4rem;
+	background: #fff;
+	color: #111;
+	font-size: 0.66rem;
+	font-weight: 900;
+	letter-spacing: 0.12em;
 }
 
-.radio-overlay .radio-progress {
+.radio-wave {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	height: 14px;
+}
+
+.radio-wave i {
+	width: 3px;
+	height: 100%;
+	background: var(--team, #fff);
+	animation: wave 0.8s ease-in-out infinite;
+}
+
+.radio-wave i:nth-child(2) {
+	animation-delay: -0.6s;
+}
+
+.radio-wave i:nth-child(3) {
+	animation-delay: -0.3s;
+}
+
+.radio-wave i:nth-child(4) {
+	animation-delay: -0.45s;
+}
+
+@keyframes wave {
+	50% {
+		transform: scaleY(0.3);
+	}
+}
+
+.radio-overlay strong {
+	font-size: 1rem;
+	font-weight: 900;
+}
+
+.radio-name {
+	font-weight: 600;
+}
+
+.radio-progress {
 	flex-basis: 100%;
+	height: 3px;
+	background: var(--line);
+}
+
+.radio-progress-fill {
+	height: 100%;
+	transition: width 0.25s linear;
 }
 
 .radio-clips {
@@ -329,27 +1658,250 @@ h1 {
 	margin: 0;
 	padding: 0;
 	list-style: none;
-	font-size: 0.85rem;
+	overscroll-behavior: contain;
 }
 
-.radio-clips li {
-	padding: 0.2rem 0;
+.radio-clips:empty {
+	display: none;
 }
 
-.radio-clips li.on-air {
-	background: #24243a;
+.radio-clip {
+	display: grid;
+	grid-template-columns: 28px 3rem minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 0.55rem;
+	padding: 0.3rem 0.75rem 0.3rem 0.5rem;
+	border-bottom: 1px solid rgba(42, 42, 55, 0.7);
+	font-size: 0.82rem;
 }
+
+.radio-clip.on-air {
+	background: color-mix(in srgb, var(--team, #888) 18%, transparent);
+	box-shadow: inset 3px 0 0 var(--team, #888);
+}
+
+.radio-clip-name {
+	overflow: hidden;
+	color: var(--muted);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.radio-clip time {
+	color: var(--faint);
+	font-family: var(--mono);
+	font-size: 0.72rem;
+}
+
+.radio-play {
+	display: grid;
+	place-items: center;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	border: 0;
+	background: var(--panel-3);
+	color: var(--text);
+	clip-path: var(--chamfer-small);
+	cursor: pointer;
+}
+
+.radio-play:hover {
+	background: var(--red);
+}
+
+.radio-play:focus-visible {
+	outline: none;
+	box-shadow: inset 0 0 0 2px var(--text);
+}
+
+.icon-play {
+	width: 0;
+	height: 0;
+	margin-left: 2px;
+	border-top: 5px solid transparent;
+	border-bottom: 5px solid transparent;
+	border-left: 8px solid currentColor;
+}
+
+/* ==========================================================================
+   Results.
+   ========================================================================== */
 
 .results-panel {
-	padding: 0 0.8rem;
+	display: grid;
+	gap: 1rem;
+	padding: 0.6rem 0.75rem 1rem;
 }
 
-.results-table {
+.results-heading {
+	margin-top: 0.4rem;
+	color: var(--red-hot);
+	font-size: 0.8rem;
+	font-weight: 900;
+	font-style: italic;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+}
+
+.leaderboard.results-table {
+	table-layout: auto;
 	min-width: 0;
 }
 
 .results-table caption {
+	padding: 0 0 0.35rem;
+	color: var(--muted);
+	font-size: 0.72rem;
+	font-weight: 700;
+	letter-spacing: 0.14em;
 	text-align: left;
-	font-weight: 600;
-	padding: 0.4rem 0;
+	text-transform: uppercase;
+}
+
+.results-table th {
+	position: static;
+}
+
+.results-table td {
+	height: 28px;
+	font-family: var(--mono);
+	font-size: 0.78rem;
+}
+
+/* ==========================================================================
+   Track map placeholder.
+   ========================================================================== */
+
+.track-map {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 0.6rem;
+	height: 100%;
+	min-height: 160px;
+	padding: 1rem;
+	background:
+		linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px) 0 0 / 24px 24px,
+		linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px) 0 0 / 24px 24px;
+}
+
+.track-map-sketch {
+	width: min(100%, 420px);
+	max-height: 70%;
+}
+
+.track-map-line {
+	fill: none;
+	stroke: var(--line-2);
+	stroke-width: 7;
+	stroke-linejoin: round;
+}
+
+.track-map-start {
+	stroke: var(--red);
+	stroke-width: 5;
+}
+
+.track-map-caption {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.15rem;
+	text-align: center;
+}
+
+.track-map-circuit {
+	font-weight: 900;
+	font-style: italic;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+.track-map-note {
+	color: var(--faint);
+	font-size: 0.72rem;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+
+/* ==========================================================================
+   Screen sizes. The dashboard fills the window when the tiles are side by
+   side; below that the page scrolls.
+   ========================================================================== */
+
+@media (min-width: 1100px) {
+	.app {
+		height: 100dvh;
+		min-height: 720px;
+	}
+}
+
+@media (max-width: 759.98px) {
+	body {
+		font-size: 13px;
+	}
+
+	.appbar {
+		position: static;
+		padding: 0.55rem 0.75rem;
+	}
+
+	.appbar-controls {
+		order: 3;
+		flex-basis: 100%;
+	}
+
+	.picker {
+		flex: 1 1 100%;
+	}
+
+	.status {
+		margin-left: auto;
+	}
+
+	.session-strip {
+		padding: 0.5rem 0.75rem 0;
+	}
+
+	.session-header {
+		gap: 0.4rem 0.9rem;
+		padding: 0.5rem 0.75rem;
+	}
+
+	.session-country {
+		font-size: 1.3rem;
+	}
+
+	.session-clock {
+		font-size: 1.2rem;
+	}
+
+	.weather {
+		margin-left: 0;
+	}
+
+	.dashboard {
+		padding: 0.5rem 0.75rem 1rem;
+	}
+
+	.tabbar {
+		margin: 0 -0.75rem 0.5rem;
+		padding: 0 0.75rem;
+	}
+
+	.picker-panel {
+		width: 100%;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+	}
 }
