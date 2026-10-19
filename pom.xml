@@ -26,7 +26,7 @@
     <properties>
         <java.version>25</java.version>
         <maven-enforcer-plugin.version>3.6.3</maven-enforcer-plugin.version>
-        <spotbugs-maven-plugin.version>4.10.4.1</spotbugs-maven-plugin.version>
+        <spotbugs-maven-plugin.version>4.10.5.0</spotbugs-maven-plugin.version>
         <maven-pmd-plugin.version>3.28.0</maven-pmd-plugin.version>
         <pmd.version>7.28.0</pmd.version>
         <!-- 3.22.0 is the last line that runs on Maven 3.9; 4.x needs Maven 4 and Doxia 2. -->
