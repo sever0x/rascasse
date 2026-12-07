@@ -28,7 +28,7 @@
         <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
         <spotbugs-maven-plugin.version>4.10.5.0</spotbugs-maven-plugin.version>
         <maven-pmd-plugin.version>3.28.0</maven-pmd-plugin.version>
-        <pmd.version>7.29.0</pmd.version>
+        <pmd.version>7.30.0</pmd.version>
         <!-- 3.22.0 is the last line that runs on Maven 3.9; 4.x needs Maven 4 and Doxia 2. -->
         <maven-site-plugin.version>3.22.0</maven-site-plugin.version>
         <!-- The analysers are bound to verify, not to test, so the everyday `mvnw test` loop stays
