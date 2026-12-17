@@ -67,7 +67,7 @@ final class RawEvents {
 	static RawEvent ofUnknownType(long sessionKey, Instant runId, int driverNumber, Instant eventTime) {
 		ObjectNode payload = MAPPER.createObjectNode();
 		payload.put("driver_number", driverNumber);
-		return new RawEvent(sessionKey, runId, driverNumber, "no_such_stream", eventTime, payload);
+		return new RawEvent(sessionKey, runId, driverNumber, "no_such_stream", eventTime, payload, null);
 	}
 
 	/** An {@code intervals} record whose gap is a number, as OpenF1 sends it for most of a race. */
@@ -134,7 +134,8 @@ final class RawEvents {
 
 	/**
 	 * A {@code stints} record. {@code lap_end} is in the payload on purpose: it says when the driver
-	 * will pit, and no field of the row may come from it.
+	 * will pit, and no field of the row may come from it. {@code lapStart} is the in-lap of a later stint,
+	 * as in Monaco 2023, so the first lap on its tyre is the one after.
 	 */
 	static RawEvent stints(long sessionKey, Instant runId, int driverNumber, Instant eventTime,
 			int stintNumber, int lapStart, int lapEnd, String compound, int tyreAgeAtStart) {
@@ -145,7 +146,7 @@ final class RawEvents {
 		payload.put("lap_end", lapEnd);
 		payload.put("compound", compound);
 		payload.put("tyre_age_at_start", tyreAgeAtStart);
-		return RawEvent.of(sessionKey, runId, StreamType.STINTS, eventTime, payload);
+		return RawEvent.ofStint(sessionKey, runId, eventTime, payload, stintNumber > 1 ? lapStart + 1 : lapStart);
 	}
 
 	private static void putOrNull(ObjectNode payload, String field, String value) {

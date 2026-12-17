@@ -28,8 +28,8 @@ import java.util.List;
  *
  * <p>Each source gets its own node and its own sink; nothing is merged, so each stays in the
  * subtopology it already belongs to. A {@code stints} record becomes a pit stop only from the second
- * stint on, placed on {@code lap_start}, the lap the driver came in on. Its {@code lap_end} - the lap the
- * driver will pit on next - is not read.
+ * stint on, placed on the lap the driver came in on: the one before the first lap on the new tyre. Its
+ * {@code lap_end} - the lap the driver will pit on next - is not read.
  *
  * <p>The id is {@link FeedEvent#idOf} of the raw record, written to JSON by one mapper, so a record the
  * processor reads twice gives the same id and the same event. A record this build cannot read is
@@ -115,8 +115,14 @@ public final class FeedMapper {
 			return null;
 		}
 		return new FeedEvent(event.sessionKey(), event.runId(), id(event), event.eventTime(), FeedKind.PIT_STOP,
-				Payloads.intField(payload, "lap_start"), driverOf(event), null, null, null, null, null,
+				inLap(event.stintFirstLap()), driverOf(event), null, null, null, null, null,
 				Payloads.stringField(payload, "compound"), Payloads.intField(payload, "tyre_age_at_start"));
+	}
+
+	/** The lap before the first one on the new tyre. A first lap of 1 has none before it and stands for itself. */
+	@Nullable
+	private static Integer inLap(@Nullable Integer stintFirstLap) {
+		return stintFirstLap == null ? null : Math.max(1, stintFirstLap - 1);
 	}
 
 	/** The driver of a driver-keyed record: the envelope's, else the payload's; empty when neither reads. */

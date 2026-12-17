@@ -60,7 +60,7 @@ class StandingsBeforeTest {
 		try (ProcessorDriver driver = new ProcessorDriver()) {
 			driver.pipeAll(before());
 			RawEvent leader = before().getFirst();
-			driver.pipe(new RawEvent(9094, RUN.plusSeconds(60), null, leader.type(), leader.eventTime(), leader.payload()));
+			driver.pipe(new RawEvent(9094, RUN.plusSeconds(60), null, leader.type(), leader.eventTime(), leader.payload(), null));
 
 			List<SessionState> states = driver.stateValues();
 			assertThat(states).isNotEmpty();

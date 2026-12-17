@@ -35,7 +35,7 @@ class StintTimeResolverTest {
 				"""
 				{"driver_number":1,"lap_number":1,"date_start":"2023-09-17T13:00:00Z"}""",
 				"""
-				{"driver_number":1,"lap_number":20,"date_start":"2023-09-17T13:30:00Z"}""");
+				{"driver_number":1,"lap_number":20,"date_start":"2023-09-17T13:30:00Z","is_pit_out_lap":true}""");
 		stubStints(
 				"""
 				{"driver_number":1,"stint_number":1,"lap_start":1}""",
@@ -56,7 +56,7 @@ class StintTimeResolverTest {
 				"""
 				{"driver_number":1,"lap_number":1,"date_start":null}""",
 				"""
-				{"driver_number":1,"lap_number":10,"date_start":"2023-09-17T13:20:00Z"}""");
+				{"driver_number":1,"lap_number":10,"date_start":"2023-09-17T13:20:00Z","is_pit_out_lap":true}""");
 		stubStints(
 				"""
 				{"driver_number":1,"stint_number":1,"lap_start":1}""",
@@ -77,9 +77,9 @@ class StintTimeResolverTest {
 				"""
 				{"driver_number":1,"lap_number":1,"date_start":"2023-09-17T13:00:00Z"}""",
 				"""
-				{"driver_number":1,"lap_number":30,"date_start":"2023-09-17T14:00:00Z"}""",
+				{"driver_number":1,"lap_number":30,"date_start":"2023-09-17T14:00:00Z","is_pit_out_lap":true}""",
 				"""
-				{"driver_number":1,"lap_number":15,"date_start":"2023-09-17T13:30:00Z"}""");
+				{"driver_number":1,"lap_number":15,"date_start":"2023-09-17T13:30:00Z","is_pit_out_lap":true}""");
 		// stints intentionally out of time order; resolve() must sort them
 		stubStints(
 				"""
@@ -103,7 +103,7 @@ class StintTimeResolverTest {
 		// Monaco 2023, driver 1: lap 55 is the in-lap, lap 56 leaves the pit lane on intermediates.
 		stubLaps(
 				lap(1, 55, "2023-05-28T14:13:31.804000+00:00", 130.567),
-				lap(1, 56, "2023-05-28T14:15:42.427000+00:00", 106.131));
+				outLap(1, 56, "2023-05-28T14:15:42.427000+00:00", 106.131));
 		stubStints(stint(1, 2, 55, "INTERMEDIATE"));
 
 		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY, RUN_ID);
@@ -134,11 +134,11 @@ class StintTimeResolverTest {
 	}
 
 	@Test
-	void missingBothFallsBackToLapStartDateStart() throws IOException {
+	void lapStartThatIsTheOutLapNeedsNoLapAfterIt() throws IOException {
 		// Practice 1, driver 77: the session ends inside lap 29, so there is no lap 30 and no duration.
 		stubLaps(
 				"""
-				{"driver_number":77,"lap_number":29,"date_start":"2023-05-26T12:22:06.644000+00:00","lap_duration":null}""");
+				{"driver_number":77,"lap_number":29,"date_start":"2023-05-26T12:22:06.644000+00:00","lap_duration":null,"is_pit_out_lap":true}""");
 		stubStints(stint(77, 5, 29, "MEDIUM"));
 
 		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY, RUN_ID);
@@ -152,15 +152,15 @@ class StintTimeResolverTest {
 		// first starts at the lap after its lap_start: 2, 35, 54, 58, 71.
 		stubLaps(
 				lap(11, 1, "2023-05-28T13:03:03.926000+00:00", 118.53),
-				lap(11, 2, "2023-05-28T13:05:02.455000+00:00", 79.704),
+				outLap(11, 2, "2023-05-28T13:05:02.455000+00:00", 79.704),
 				lap(11, 34, "2023-05-28T13:47:12.395000+00:00", 106.451),
-				lap(11, 35, "2023-05-28T13:48:58.877000+00:00", 79.581),
+				outLap(11, 35, "2023-05-28T13:48:58.877000+00:00", 79.581),
 				lap(11, 53, "2023-05-28T14:12:47.696000+00:00", 115.544),
-				lap(11, 54, "2023-05-28T14:14:43.350000+00:00", 102.332),
+				outLap(11, 54, "2023-05-28T14:14:43.350000+00:00", 102.332),
 				lap(11, 57, "2023-05-28T14:19:50.985000+00:00", 125.839),
-				lap(11, 58, "2023-05-28T14:21:57.248000+00:00", 105.989),
+				outLap(11, 58, "2023-05-28T14:21:57.248000+00:00", 105.989),
 				lap(11, 70, "2023-05-28T14:41:44.055000+00:00", 118.066),
-				lap(11, 71, "2023-05-28T14:43:42.147000+00:00", 96.744));
+				outLap(11, 71, "2023-05-28T14:43:42.147000+00:00", 96.744));
 		stubStints(
 				stint(11, 1, 1, "MEDIUM"),
 				stint(11, 2, 1, "HARD"),
@@ -181,6 +181,52 @@ class StintTimeResolverTest {
 						Instant.parse("2023-05-28T14:14:43.350Z"),
 						Instant.parse("2023-05-28T14:21:57.248Z"),
 						Instant.parse("2023-05-28T14:43:42.147Z"));
+	}
+
+	@Test
+	void lapStartThatIsTheOutLapIsTheFirstLap() throws IOException {
+		// Abu Dhabi 2026, driver 16: pits on lap 21, and lap_start 22 is already the out-lap.
+		stubLaps(
+				lap(16, 21, "2026-12-06T13:33:00+00:00", 92.0),
+				outLap(16, 22, "2026-12-06T13:34:32+00:00", 105.0),
+				lap(16, 23, "2026-12-06T13:36:17+00:00", 88.0));
+		stubStints(stint(16, 2, 22, "HARD"));
+
+		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY, RUN_ID);
+
+		assertThat(events).extracting(RawEvent::eventTime).containsExactly(Instant.parse("2026-12-06T13:34:32Z"));
+		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(22);
+	}
+
+	@Test
+	void stopsOnTwoLapsInARowTakeOneOutLapEach() throws IOException {
+		// Both meanings of lap_start: for driver 1 it is the out-lap, for driver 2 the in-lap. The
+		// stints come out of order, because the second one depends on the first.
+		stubLaps(
+				lap(1, 57, "2026-06-07T14:00:00Z", 80), outLap(1, 58, "2026-06-07T14:01:20Z", 80),
+				outLap(1, 59, "2026-06-07T14:02:40Z", 80), lap(1, 60, "2026-06-07T14:04:00Z", 80),
+				lap(2, 57, "2026-06-07T14:00:01Z", 80), outLap(2, 58, "2026-06-07T14:01:21Z", 80),
+				outLap(2, 59, "2026-06-07T14:02:41Z", 80), lap(2, 60, "2026-06-07T14:04:01Z", 80));
+		stubStints(stint(1, 3, 59, "WET"), stint(1, 2, 58, "HARD"), stint(2, 3, 58, "WET"), stint(2, 2, 57, "HARD"));
+
+		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY, RUN_ID);
+
+		assertThat(events).extracting(RawEvent::driverNumber).containsExactly(1, 2, 1, 2);
+		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(58, 58, 59, 59);
+	}
+
+	@Test
+	void aTyreChangedWithNoOutLapStartsOnLapStart() throws IOException {
+		// Spa 2025, driver 1: the tyre was changed before the restart, so neither lap is an out-lap.
+		stubLaps(
+				lap(1, 2, "2025-07-27T14:23:00Z", 173.359),
+				lap(1, 3, "2025-07-27T14:25:53.359Z", 150));
+		stubStints(stint(1, 2, 2, "INTERMEDIATE"));
+
+		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY, RUN_ID);
+
+		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(2);
+		assertThat(events).extracting(RawEvent::eventTime).containsExactly(Instant.parse("2025-07-27T14:23:00Z"));
 	}
 
 	@Test
@@ -205,6 +251,10 @@ class StintTimeResolverTest {
 	private static String lap(int driver, int lapNumber, String dateStart, double duration) {
 		return """
 				{"driver_number":%d,"lap_number":%d,"date_start":"%s","lap_duration":%s}""".formatted(driver, lapNumber, dateStart, duration);
+	}
+
+	private static String outLap(int driver, int lapNumber, String dateStart, double duration) {
+		return lap(driver, lapNumber, dateStart, duration).replace("}", ",\"is_pit_out_lap\":true}");
 	}
 
 	private static String stint(int driver, int stintNumber, int lapStart, String compound) {

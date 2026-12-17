@@ -3,10 +3,13 @@ package io.github.sever0x.opentelemetry.processor;
 import io.github.sever0x.opentelemetry.event.EnrichedRow;
 import io.github.sever0x.opentelemetry.event.RawEvent;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * {@code stints} gives the compound and the tyre's age at the start of the stint, not a running age,
@@ -15,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class TyreAgeTest extends AbstractTopologyTest {
 
+	private static final JsonMapper MAPPER = JsonMapper.builder().build();
 	private static final long SESSION_KEY = 9094;
 	private static final Instant RUN = Instant.parse("2023-05-28T13:00:00.000Z");
 
@@ -71,7 +75,7 @@ class TyreAgeTest extends AbstractTopologyTest {
 	}
 
 	@Test
-	void tyreAgeUsesLapStartPlusOneForStintsAfterTheFirst() {
+	void tyreAgeCountsFromTheFirstLapOfTheStint() {
 		// Monaco 2023, driver 1: lap 55 is the in-lap, lap 56 the out-lap on intermediates. The stint
 		// and the out-lap share an instant, so both arrival orders are played: driver 1 gets the lap
 		// first, driver 101 the stint first.
@@ -104,6 +108,20 @@ class TyreAgeTest extends AbstractTopologyTest {
 					.extracting(EnrichedRow::lapNumber, EnrichedRow::tyre, EnrichedRow::tyreAge)
 					.containsExactly(57, "INTERMEDIATE", 1);
 		}
+	}
+
+	@Test
+	void theAgeCountsFromLapStartWhenThatIsTheOutLap() {
+		// Abu Dhabi 2026, driver 16: pits on lap 21, and lap_start 22 is the out-lap.
+		ObjectNode payload = MAPPER.createObjectNode();
+		payload.put("driver_number", 16).put("stint_number", 2).put("lap_start", 22).put("compound", "HARD").put("tyre_age_at_start", 0);
+		laps.pipeInput("16", RawEvents.laps(SESSION_KEY, RUN, 16, RUN.plusSeconds(2000), 22, 105.0));
+		stints.pipeInput("16", RawEvent.ofStint(SESSION_KEY, RUN, RUN.plusSeconds(2000), payload, 22));
+		laps.pipeInput("16", RawEvents.laps(SESSION_KEY, RUN, 16, RUN.plusSeconds(2105), 23, 88.0));
+
+		assertThat(leaderboard.readValuesToList())
+				.extracting(EnrichedRow::lapNumber, EnrichedRow::tyre, EnrichedRow::tyreAge)
+				.containsExactly(tuple(22, null, null), tuple(22, "HARD", 0), tuple(23, "HARD", 1));
 	}
 
 	@Test

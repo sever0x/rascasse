@@ -51,7 +51,7 @@ public record DriverState(
 		@Nullable Integer stSpeed,
 		@Nullable String tyre,
 		@Nullable Integer stintNumber,
-		@Nullable Integer stintLapStart,
+		@Nullable Integer stintFirstLap,
 		@Nullable Integer tyreAgeAtStart
 ) {
 
@@ -92,11 +92,9 @@ public record DriverState(
 	 * the first lap on it. {@code stints} gives an age at a lap number, not a running one, which is why
 	 * a lap record recomputes this.
 	 *
-	 * <p>The first lap on the tyre is {@code lap_start} for the first stint. For a later stint
-	 * {@code lap_start} is the lap the driver pitted at the end of, so the first lap on the new tyre is
-	 * the one after it, and the age on that out-lap is the age the tyre was fitted at. That holds in a
-	 * race. In practice and qualifying OpenF1 flags {@code lap_start} itself as the out-lap, so there
-	 * the age runs one lap behind.
+	 * <p>The first lap on the tyre is {@link io.github.sever0x.opentelemetry.event.RawEvent#stintFirstLap()},
+	 * not the record's {@code lap_start}, which in some sessions is the lap before it. On that lap the age
+	 * is the age the tyre was fitted at.
 	 *
 	 * <p>{@code null} until a stint arrives; the age it was fitted at until a lap does. The lap the
 	 * driver will pit on, which the stint record also carries, is never read.
@@ -106,11 +104,10 @@ public record DriverState(
 		if (tyreAgeAtStart == null) {
 			return null;
 		}
-		if (lapNumber == null || stintLapStart == null) {
+		if (lapNumber == null || stintFirstLap == null) {
 			return tyreAgeAtStart;
 		}
-		int firstLapOnTyre = stintNumber != null && stintNumber > 1 ? stintLapStart + 1 : stintLapStart;
-		return tyreAgeAtStart + Math.max(0, lapNumber - firstLapOnTyre);
+		return tyreAgeAtStart + Math.max(0, lapNumber - stintFirstLap);
 	}
 
 	/** Mutable copy of one state, so an apply method names the fields it changes and nothing else. */
@@ -144,7 +141,7 @@ public record DriverState(
 		private Integer stSpeed;
 		private String tyre;
 		private Integer stintNumber;
-		private Integer stintLapStart;
+		private Integer stintFirstLap;
 		private Integer tyreAgeAtStart;
 
 		private Builder(DriverState state) {
@@ -176,7 +173,7 @@ public record DriverState(
 			this.stSpeed = state.stSpeed();
 			this.tyre = state.tyre();
 			this.stintNumber = state.stintNumber();
-			this.stintLapStart = state.stintLapStart();
+			this.stintFirstLap = state.stintFirstLap();
 			this.tyreAgeAtStart = state.tyreAgeAtStart();
 		}
 
@@ -269,10 +266,10 @@ public record DriverState(
 		}
 
 		/** Everything one {@code stints} record says, except the lap the driver will pit on. */
-		public Builder stint(@Nullable Integer stintNumber, @Nullable Integer stintLapStart,
+		public Builder stint(@Nullable Integer stintNumber, @Nullable Integer stintFirstLap,
 				@Nullable String tyre, @Nullable Integer tyreAgeAtStart) {
 			this.stintNumber = stintNumber;
-			this.stintLapStart = stintLapStart;
+			this.stintFirstLap = stintFirstLap;
 			this.tyre = tyre;
 			this.tyreAgeAtStart = tyreAgeAtStart;
 			return this;
@@ -282,7 +279,7 @@ public record DriverState(
 			return new DriverState(runId, version, eventTime, code, fullName, teamName, teamColour,
 					position, positionAnchor, positionAt, gapToLeader, interval, intervalsAt, lapNumber,
 					pitOutLap, heldLap, lastLap, sector1, sector2, sector3, segments1, segments2, segments3,
-					i1Speed, i2Speed, stSpeed, tyre, stintNumber, stintLapStart, tyreAgeAtStart);
+					i1Speed, i2Speed, stSpeed, tyre, stintNumber, stintFirstLap, tyreAgeAtStart);
 		}
 	}
 }

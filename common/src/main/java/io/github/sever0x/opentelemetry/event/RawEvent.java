@@ -1,6 +1,8 @@
 package io.github.sever0x.opentelemetry.event;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.sever0x.opentelemetry.data.storage.manifest.StreamType;
+import jakarta.annotation.Nullable;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
@@ -19,6 +21,9 @@ import java.util.Objects;
  *   <li>{@code eventTime} - the record's moment on the timeline. STATIC records carry no time of their
  *       own, so the snapshot fired before the broadcast stamps them all with the session start.</li>
  *   <li>{@code payload} - the raw OpenF1 record, as-is.</li>
+ *   <li>{@code stintFirstLap} - only on {@code stints}: the first lap driven on the stint's tyre. Replay
+ *       finds it among the driver's laps, because {@code lap_start} names that lap in most sessions and
+ *       the lap before it in others. {@code null}, and absent from the JSON, on every other stream.</li>
  * </ul>
  *
  * <p><b>Why the run needs an id.</b> One session can be broadcast more than once, and a second run
@@ -41,7 +46,8 @@ public record RawEvent(
 		Integer driverNumber,
 		String type,
 		Instant eventTime,
-		JsonNode payload
+		JsonNode payload,
+		@JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Integer stintFirstLap
 ) {
 
 	public RawEvent {
@@ -53,7 +59,12 @@ public record RawEvent(
 	 * streams) and the {@code type} id from the {@link StreamType}.
 	 */
 	public static RawEvent of(long sessionKey, Instant runId, StreamType type, Instant eventTime, JsonNode payload) {
-		return new RawEvent(sessionKey, runId, driverNumber(type, payload), type.id(), eventTime, payload);
+		return new RawEvent(sessionKey, runId, driverNumber(type, payload), type.id(), eventTime, payload, null);
+	}
+
+	/** The envelope of a {@code stints} record, with the first lap on its tyre. */
+	public static RawEvent ofStint(long sessionKey, Instant runId, Instant eventTime, JsonNode payload, @Nullable Integer stintFirstLap) {
+		return new RawEvent(sessionKey, runId, driverNumber(StreamType.STINTS, payload), StreamType.STINTS.id(), eventTime, payload, stintFirstLap);
 	}
 
 	private static Integer driverNumber(StreamType type, JsonNode payload) {

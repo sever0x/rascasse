@@ -135,6 +135,17 @@ class FeedMapperTest {
 	}
 
 	@Test
+	void aPitStopIsOnTheLapBeforeTheFirstLapOfTheStint() {
+		// Abu Dhabi 2026, driver 16: pits on lap 21, and lap_start 22 is already the out-lap.
+		ObjectNode payload = MAPPER.createObjectNode();
+		payload.put("driver_number", 16).put("stint_number", 2).put("lap_start", 22).put("compound", "HARD");
+
+		FeedEvent pitStop = FeedMapper.map(RawEvent.ofStint(RACE, RUN, SESSION_START, payload, 22));
+
+		assertThat(pitStop.lapNumber()).isEqualTo(21);
+	}
+
+	@Test
 	void idIsStableAcrossARepeatOfTheSameRecord() {
 		RawEvent record = FixtureRace.events(RACE, RUN, SESSION_START, EnumSet.of(StreamType.TEAM_RADIO)).getFirst();
 
@@ -156,11 +167,11 @@ class FeedMapperTest {
 		ObjectNode payload = MAPPER.createObjectNode();
 		payload.put("driver_number", "not a number");
 		payload.put("stint_number", "two");
-		RawEvent stint = new RawEvent(RACE, RUN, null, "stints", SESSION_START, payload);
-		RawEvent noTime = new RawEvent(RACE, RUN, null, "overtakes", null, MAPPER.createObjectNode());
+		RawEvent stint = new RawEvent(RACE, RUN, null, "stints", SESSION_START, payload, null);
+		RawEvent noTime = new RawEvent(RACE, RUN, null, "overtakes", null, MAPPER.createObjectNode(), null);
 
 		assertThat(FeedMapper.map(stint)).isNull();
 		assertThat(FeedMapper.map(noTime)).isNull();
-		assertThat(FeedMapper.map(new RawEvent(RACE, RUN, null, "race_control", SESSION_START, null))).isNull();
+		assertThat(FeedMapper.map(new RawEvent(RACE, RUN, null, "race_control", SESSION_START, null, null))).isNull();
 	}
 }

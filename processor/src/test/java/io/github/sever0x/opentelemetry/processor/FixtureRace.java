@@ -30,10 +30,8 @@ import java.util.zip.GZIPInputStream;
  * <p>The fixtures under {@code fixtures/<sessionKey>/} are copies of the archive's own gzipped JSONL,
  * because the archive itself is not in git. Ordering follows replay: the roster first, as the static
  * snapshot fired before the timeline, then every timeseries record by its own event time. A stint
- * takes the time {@code StintTimeResolver} gives it: the first stint the start of {@code lap_start},
- * a later one the start of the lap after it, else the end of {@code lap_start}, else its start, and
- * the session start when no lap joins. A lap with no start takes the session start, as the reader
- * does.
+ * takes the time {@code StintTimeResolver} gives it: the start of the first lap on its tyre, or the
+ * session start when that lap has none. A lap with no start takes the session start, as the reader does.
  *
  * <p>One thing here is not the broadcast: records sharing an instant keep the order of the files,
  * while the merge in replay orders them by a heap and so may hand them over the other way round.
@@ -83,10 +81,7 @@ final class FixtureRace {
 				continue;
 			}
 			if (type == StreamType.STINTS) {
-				Map<String, JsonNode> lapsByKey = lapsWithStart(read(sessionKey, "laps"));
-				for (JsonNode stint : read(sessionKey, "stints")) {
-					timeseries.add(RawEvent.of(sessionKey, runId, StreamType.STINTS, stintTime(lapsByKey, stint, sessionStart), stint));
-				}
+				timeseries.addAll(stints(sessionKey, runId, sessionStart));
 				continue;
 			}
 			for (JsonNode record : read(sessionKey, type.id())) {
@@ -152,33 +147,38 @@ final class FixtureRace {
 				.findFirst();
 	}
 
-	/** {@code "<driver>:<lap>"} to the lap record, for laps that carry a start; the first one wins. */
-	private static Map<String, JsonNode> lapsWithStart(List<JsonNode> laps) {
-		Map<String, JsonNode> byKey = new HashMap<>();
-		for (JsonNode lap : laps) {
-			JsonNode start = lap.get("date_start");
-			if (start != null && !start.isNull()) {
-				byKey.putIfAbsent(lap.get("driver_number").asInt() + ":" + lap.get("lap_number").asInt(), lap);
-			}
+	/**
+	 * The stints with the first lap and the time {@code StintTimeResolver} gives them. Its fallbacks for a
+	 * missing lap are left out: every later stint of the fixtures has its out-lap.
+	 */
+	private static List<RawEvent> stints(long sessionKey, Instant runId, Instant sessionStart) {
+		Map<String, JsonNode> laps = new HashMap<>();
+		for (JsonNode lap : read(sessionKey, "laps")) {
+			laps.putIfAbsent(lap.get("driver_number").asInt() + ":" + lap.get("lap_number").asInt(), lap);
 		}
-		return byKey;
+		List<JsonNode> stints = new ArrayList<>(read(sessionKey, "stints"));
+		stints.sort(Comparator.comparingInt(stint -> stint.get("stint_number").asInt()));
+
+		Map<Integer, Integer> previousFirstLap = new HashMap<>();
+		List<RawEvent> events = new ArrayList<>();
+		for (JsonNode stint : stints) {
+			int driver = stint.get("driver_number").asInt();
+			int lapStart = stint.get("lap_start").asInt();
+			int firstLap = lapStart;
+			if (stint.get("stint_number").asInt() > 1) {
+				boolean named = isOutLap(laps.get(driver + ":" + lapStart)) && previousFirstLap.get(driver) != lapStart;
+				firstLap = !named && isOutLap(laps.get(driver + ":" + (lapStart + 1))) ? lapStart + 1 : lapStart;
+			}
+			previousFirstLap.put(driver, firstLap);
+			JsonNode lap = laps.get(driver + ":" + firstLap);
+			Instant time = lap == null ? sessionStart : timeOf(lap, "date_start", sessionStart);
+			events.add(RawEvent.ofStint(sessionKey, runId, time, stint, firstLap));
+		}
+		return events;
 	}
 
-	private static Instant stintTime(Map<String, JsonNode> lapsByKey, JsonNode stint, Instant sessionStart) {
-		int driver = stint.get("driver_number").asInt();
-		int lapStart = stint.get("lap_start").asInt();
-		JsonNode inLap = lapsByKey.get(driver + ":" + lapStart);
-		if (stint.get("stint_number").asInt() > 1) {
-			JsonNode outLap = lapsByKey.get(driver + ":" + (lapStart + 1));
-			if (outLap != null) {
-				return timeOf(outLap, "date_start", sessionStart);
-			}
-			JsonNode duration = inLap == null ? null : inLap.get("lap_duration");
-			if (duration != null && duration.isNumber()) {
-				return timeOf(inLap, "date_start", sessionStart).plusMillis(Math.round(duration.doubleValue() * 1000));
-			}
-		}
-		return inLap != null ? timeOf(inLap, "date_start", sessionStart) : sessionStart;
+	private static boolean isOutLap(JsonNode lap) {
+		return lap != null && lap.get("is_pit_out_lap").asBoolean();
 	}
 
 	private static Instant timeOf(JsonNode record, String field, Instant fallback) {
