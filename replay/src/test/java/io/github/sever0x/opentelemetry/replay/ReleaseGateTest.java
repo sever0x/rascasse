@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -364,12 +365,20 @@ class ReleaseGateTest {
 		assertThat(orchestrator.isRunning(SESSION)).isTrue();
 	}
 
-	/** The first half of {@code stop}, without the interrupt that follows it. */
+	/**
+	 * The first half of {@code stop}, without the interrupt that follows it.
+	 *
+	 * <p>{@code start} submits the run from inside {@code sessionLock.compute}, and the map shows the
+	 * entry only after {@code compute} returns. A fast run can reach this call first, so the call waits
+	 * for the entry.
+	 */
 	private void setCancelledOfTheRun() {
 		try {
 			Field lock = Orchestrator.class.getDeclaredField("sessionLock");
 			lock.setAccessible(true);
-			Object broadcast = ((Map<?, ?>) lock.get(orchestrator)).get(String.valueOf(SESSION));
+			Map<?, ?> sessionLock = (Map<?, ?>) lock.get(orchestrator);
+			Object broadcast = await().atMost(Duration.ofSeconds(5)).pollInterval(Duration.ofMillis(1))
+					.until(() -> sessionLock.get(String.valueOf(SESSION)), Objects::nonNull);
 			Field cancelled = broadcast.getClass().getDeclaredField("cancelled");
 			cancelled.setAccessible(true);
 			cancelled.setBoolean(broadcast, true);
