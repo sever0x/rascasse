@@ -2,12 +2,37 @@
 
 Historical Formula 1 sessions are downloaded once from [OpenF1](https://openf1.org) into a local
 archive, then replayed as if they were live: through Kafka, into a Kafka Streams processor, into a
-Redis read model, and out to a browser leaderboard over server-sent events. There is no live data
+Redis read model, and out to a browser dashboard over server-sent events. There is no live data
 source - the archive drives everything.
 
-Built as a learning project for event-driven systems. Java 25, Spring Boot 4.1.1, Maven multi-module.
+Built as a learning project for event-driven systems. Java 25, Spring Boot 4.2, Maven multi-module.
 
-![The leaderboard during a replay of the 2023 Monaco race](assets/leaderboard.png)
+![The dashboard on lap 38 of the 2023 Monaco race](assets/dashboard-race.png)
+
+## The dashboard
+
+A session header and five blocks: the timing tower, the track map, race control, team radio and
+results.
+
+- **Session header** - the track flag, the qualifying part and its clock, weather.
+- **Timing tower** - position, places gained, gap and interval, the last lap with its sectors and
+  mini-sectors, the sectors of the lap in progress, tyre, tyre age, pit stops and penalties. Purple
+  is the best of the session, green the driver's own best.
+- **Race control** - flags, penalties, overtakes and pit stops in one feed, with a filter.
+- **Team radio** - the clips of the session, playable in the browser.
+- **Results** - the standings before the session, then the classification after the chequered flag.
+- **Track map** - a placeholder. The map is not built yet.
+
+Drag a title bar to move a block, drag a gap to resize two neighbours. The browser keeps the layout.
+Below 1100 px the blocks stack, below 760 px they go under tabs.
+
+Qualifying shows the part and its clock, and greys out the cars knocked out:
+
+![Q2 of the 2023 Monaco qualifying](assets/dashboard-qualifying.png)
+
+After the chequered flag the results block shows the classification:
+
+![The 2023 Monaco race after the chequered flag](assets/dashboard-finished.png)
 
 ## How it works
 
@@ -18,9 +43,9 @@ flowchart LR
     api[OpenF1 API] -->|batch, once| loader
     loader --> archive[(Archive<br/>gzipped JSONL)]
     archive --> replay
-    replay -->|"one topic per stream"| kafka[(Kafka)]
+    replay -->|"*.raw, broadcast.clock"| kafka[(Kafka)]
     kafka --> processor
-    processor -->|leaderboard.enriched| kafka
+    processor -->|"leaderboard.enriched, session.*"| kafka
     kafka --> serving
     serving <--> redis[(Redis)]
     serving -->|REST snapshot + SSE deltas| frontend[Browser]
@@ -32,26 +57,35 @@ flowchart LR
 into the archive. A `_manifest.json` is written last and marks the session complete; reruns resume
 from it rather than starting over.
 
-**Stream.** `replay` reads a session's manifest, opens each stream as a lazy sorted tape, merges them
-by event time, paces the merged stream against the wall clock, and produces each record into
-`<stream>.raw`.
+**Stream.** `replay` sends a session in three parts. First the roster and the championship standings
+before the session. Then the timeline: it opens each stream as a lazy sorted tape, merges them by
+event time, paces the merged stream against the wall clock, and produces each record into
+`<stream>.raw`. While the timeline plays, a tick goes to `broadcast.clock` every 250 ms. Last, only
+after a timeline that ran to its end, the results, the grid and the standings after the session.
 
-**Enrich.** `processor` merges the driver-keyed `position`, `intervals`, `laps` and `stints` streams
-with a re-keyed `drivers` roster, folds each record into a state store, and writes one row per change
-into `leaderboard.enriched`. Every derived field is computed here: places gained, gap to the leader,
-lap in progress, previous lap time, tyre and tyre age.
+**Enrich.** `processor` has two branches.
 
-**Read.** `serving` consumes `leaderboard.enriched`, keeps the read model in Redis, and serves the
-REST snapshot and the SSE stream. Opening a session that is not on air triggers the broadcast.
+- The row branch merges the driver-keyed `position`, `intervals`, `laps` and `stints` with a
+  re-keyed `drivers` roster, folds each record into a state store, and writes one row per change into
+  `leaderboard.enriched`. Every derived field of a row is computed here: places gained, gap to the
+  leader, lap in progress, last lap with its sectors and mini-sectors, tyre and tyre age, pit stops.
+- The session branch writes `session.state` (flags, qualifying part and clock, weather, best laps and
+  sectors, penalties, standings before), `session.feed` (race control, overtakes, team radio, pit
+  stops), `session.results` and `session.laps` (the sectors of each open lap, opened on the ticks of
+  `broadcast.clock`).
+
+**Read.** `serving` consumes `leaderboard.enriched` and the four `session.*` topics, keeps the read
+model in Redis, and serves the REST snapshot and the SSE stream. Opening a session that is not on air
+triggers the broadcast. The browser computes no race fact: it shows the fields the frames carry.
 
 ## Modules
 
 | Module | What it is | Port |
 | --- | --- | --- |
-| `common` | the shared contracts: `StreamType`, `SessionManifest`, `RawEvent`, `EnrichedRow`, `BlobStore` | - |
+| `common` | the shared contracts: `StreamType`, `SessionManifest`, `RawEvent`, `EnrichedRow`, `SessionState`, `FeedEvent`, `SessionResults`, `BlobStore` | - |
 | `loader` | batch ingest from OpenF1 into the archive, driven by `CommandLineRunner` | - |
 | `replay` | k-way merge of a session's streams, paced and produced into Kafka | 8081 |
-| `processor` | Kafka Streams topology and the driver-state store | 8082 |
+| `processor` | Kafka Streams topology: the row branch and the session branch | 8082 |
 | `serving` | Redis read model, REST and SSE | 8080 |
 | `frontend` | React dashboard (Vite, not a Maven module) | 5173 |
 
@@ -77,8 +111,12 @@ docker compose up -d                       # Kafka, kafka-ui, Redis, Prometheus,
 cd frontend && npm install && npm run dev
 ```
 
-Open `localhost:5173`, pick a session. Opening one that is not on air starts the broadcast; the table
-paints from the REST snapshot and then follows the SSE stream.
+Start `replay` before `processor`: `replay` creates the topics, and the processor fails on a broker
+that has none.
+
+Open `localhost:5173`, pick a session. Opening one that is not on air starts the broadcast; the
+dashboard paints from the REST snapshot and then follows the SSE stream. **Restart** plays the
+session again from the start.
 
 The archive shipped with the repository does not include the data itself - see below.
 
@@ -87,8 +125,8 @@ The archive shipped with the repository does not include the data itself - see b
 | Address | What |
 | --- | --- |
 | `localhost:5173` | the dashboard |
-| `localhost:8080` | `serving` - `/api/sessions`, `/api/sessions/{key}/leaderboard`, `/api/sessions/{key}/stream` |
-| `localhost:8081` | `replay` - `POST /replay/{key}`, `DELETE /replay/{key}`, `GET /replay/{key}` |
+| `localhost:8080` | `serving` - `GET /api/sessions`, `GET /api/sessions/{key}/leaderboard`, `GET /api/sessions/{key}/stream`, `POST /api/sessions/{key}/restart` |
+| `localhost:8081` | `replay` - `POST /replay/{key}`, `GET /replay/{key}`, `DELETE /replay/{key}`, `DELETE /replay/{key}/lock` (force release of a stuck run) |
 | `localhost:8082` | `processor` |
 | `localhost:9090` | kafka-ui |
 | `localhost:9091` | Prometheus |
@@ -110,6 +148,15 @@ season, and expect it to take hours: all API traffic goes through a single clien
 requests a minute, and `car_data` and `location` are paged by slicing the timeline into two-minute
 windows.
 
+The championship standings before a session are derived, not downloaded. A separate run writes them
+into an archive already on disk:
+
+```bash
+./mvnw -pl loader spring-boot:run -Dspring-boot.run.arguments="--loader.derive.championship-before=true --loader.autorun=false"
+```
+
+`loader.autorun=false` keeps the run off the API.
+
 Layout:
 
 ```
@@ -124,10 +171,9 @@ blob-store/f1-telemetry-raw/
 ```
 
 What one race holds, taking session 9094 as the example: `car_data` 531 120 records, `location`
-542 720, `intervals` 30 074, `laps` 1 516, `race_control` 244, `team_radio` 195, `weather` 176,
-`overtakes` 146, `position` 300. Only `position`, `intervals`, `laps`, `stints` and `drivers` reach
-the leaderboard today. OpenF1 returned nothing for `pit` and `starting_grid` in 2023, so those two
-files are empty.
+542 720, `intervals` 30 074, `laps` 1 516, `position` 300, `race_control` 244, `team_radio` 195,
+`weather` 176, `overtakes` 146, `stints` 57. OpenF1 returned nothing for `pit` and `starting_grid` in
+2023, so those two files are empty. Pit stops come from `stints` instead.
 
 ## Configuration worth knowing
 
@@ -137,6 +183,7 @@ files are empty.
 | `--replay.session-key=9094` | the session `replay.autorun` would play |
 | `--replay.autorun=true` | broadcast on boot instead of waiting for the REST trigger |
 | `--replay.sink=console` | print records instead of producing them |
+| `--replay.telemetry=true` | also send `car_data` and `location`. Kafka keeps them for 6 hours |
 | `--ingestion.meeting-key=1210` | which Grand Prix weekend the loader ingests |
 | `--blob-store.local.root-directory=<path>` | run from somewhere other than the repository root |
 | `--processor.store-type=rocksdb` | state on disk instead of in memory |
@@ -165,13 +212,14 @@ Both are documented, panel by panel, in [`config/grafana/README.md`](config/graf
 
 ## State of the project
 
-Built and working: the ingest, the replay, the processor, the read model, the SSE stream, the
-dashboard, and the metrics. One `replay` instance, one `processor`, one `serving`, all on the host.
+Built and working: the ingest, the replay, the processor with both branches, the read model, the SSE
+stream, the dashboard with its movable blocks, and the metrics. One `replay` instance, one
+`processor`, one `serving`, all on the host.
 
-Not built: containers for the services, an S3-backed `BlobStore` (the interface is there, only the
-local implementation exists), liveness and readiness probe groups, a distributed broadcast lock,
-OpenTelemetry tracing, Kubernetes, AWS. A second `serving` replica is not supported: the SSE fan-out
-happens in process while all replicas share one consumer group.
+Not built: the track map, telemetry charts, the 2026 season, containers for the services, an
+S3-backed `BlobStore` (the interface is there, only the local implementation exists), liveness and
+readiness probe groups, a distributed broadcast lock, OpenTelemetry tracing, Kubernetes, AWS. A
+second `serving` replica is not supported: the SSE fan-out happens in process while all replicas share
+one consumer group.
 
-`car_data`, `location`, `race_control`, `team_radio`, `weather` and `overtakes` are in the archive
-and read by nothing yet.
+`car_data` and `location` are in the archive and read by nothing yet.
