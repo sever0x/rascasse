@@ -4,13 +4,13 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>io.github.sever0x</groupId>
-        <artifactId>opentelemetry-parent</artifactId>
+        <artifactId>rascasse-parent</artifactId>
         <version>0.0.1-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-    <artifactId>opentelemetry-processor</artifactId>
-    <name>opentelemetry-processor</name>
+    <artifactId>rascasse-processor</artifactId>
+    <name>rascasse-processor</name>
     <description>Kafka Streams processor: joins raw streams into one leaderboard row per driver</description>
 
     <dependencies>
@@ -34,7 +34,7 @@
         </dependency>
         <dependency>
             <groupId>io.github.sever0x</groupId>
-            <artifactId>opentelemetry-common</artifactId>
+            <artifactId>rascasse-common</artifactId>
         </dependency>
 
         <dependency>

@@ -59,10 +59,10 @@ does not see its report.
 
 ## What this is
 
-An F1 telemetry streaming platform built as a learning project: historical OpenF1 sessions are
-downloaded once into a local archive, then *replayed* as if live through Kafka into a stream
-processor and a browser dashboard. Everything is driven from the archive — there is no live data
-source.
+Rascasse is an F1 telemetry streaming platform built as a learning project: historical OpenF1
+sessions are downloaded once into a local archive, then *replayed* as if live through Kafka into a
+stream processor and a browser dashboard. Everything is driven from the archive — there is no live
+data source.
 
 Maven multi-module, Java 25, Spring Boot 4.1.1. Modules: `common`, `loader`, `replay`, `processor`,
 `serving`, plus `frontend` (Vite + React, not a Maven module).

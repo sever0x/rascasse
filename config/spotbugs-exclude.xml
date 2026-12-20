@@ -25,7 +25,7 @@
 	<!-- readLines hands the caller a lazy stream and documents that the caller closes it; the
 	     onClose hook releases the blob handle. SpotBugs sees only a stream left open on return. -->
 	<Match>
-		<Class name="io.github.sever0x.opentelemetry.replay.reader.JsonReader"/>
+		<Class name="io.github.sever0x.rascasse.replay.reader.JsonReader"/>
 		<Method name="readLines"/>
 		<Bug pattern="OS_OPEN_STREAM"/>
 	</Match>
@@ -33,7 +33,7 @@
 	<!-- Path.getParent() returns null only for a root path. Every key here comes from
 	     StorageKeyBuilder, so the target is at least root/bucket/name and the parent exists. -->
 	<Match>
-		<Class name="io.github.sever0x.opentelemetry.data.storage.LocalBlobStore"/>
+		<Class name="io.github.sever0x.rascasse.data.storage.LocalBlobStore"/>
 		<Method name="putObject"/>
 		<Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
 	</Match>

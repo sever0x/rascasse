@@ -3,7 +3,7 @@ server:
 
 spring:
   application:
-    name: opentelemetry-processor
+    name: rascasse-processor
   kafka:
     bootstrap-servers: localhost:9092
     streams:
