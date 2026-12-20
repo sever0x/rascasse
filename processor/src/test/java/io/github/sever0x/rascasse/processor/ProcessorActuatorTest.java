@@ -35,7 +35,7 @@ class ProcessorActuatorTest {
 
 	@Test
 	void prometheusPageCarriesTheApplicationTag() throws Exception {
-		assertThat(get("/actuator/prometheus")).contains("application=\"opentelemetry-processor\"");
+		assertThat(get("/actuator/prometheus")).contains("application=\"rascasse-processor\"");
 	}
 
 	private String get(String path) throws Exception {

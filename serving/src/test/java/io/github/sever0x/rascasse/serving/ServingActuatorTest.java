@@ -37,7 +37,7 @@ class ServingActuatorTest {
 
 	@Test
 	void prometheusPageCarriesTheApplicationTag() throws Exception {
-		assertThat(get("/actuator/prometheus")).contains("application=\"opentelemetry-serving\"");
+		assertThat(get("/actuator/prometheus")).contains("application=\"rascasse-serving\"");
 	}
 
 	private String get(String path) throws Exception {

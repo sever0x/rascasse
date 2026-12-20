@@ -70,7 +70,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (topic) (kafka_consumer_fetch_manager_records_lag{application=\"opentelemetry-processor\", topic=~\".+[.]raw\"})",
+          "expr": "sum by (topic) (kafka_consumer_fetch_manager_records_lag{application=\"rascasse-processor\", topic=~\".+[.]raw\"})",
           "legendFormat": "{{topic}}",
           "refId": "A"
         }
@@ -103,7 +103,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(kafka_consumer_fetch_manager_records_consumed_total{application=\"opentelemetry-serving\"}[1m]))",
+          "expr": "sum(rate(kafka_consumer_fetch_manager_records_consumed_total{application=\"rascasse-serving\"}[1m]))",
           "legendFormat": "leaderboard.enriched",
           "refId": "A"
         }
@@ -135,7 +135,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(kafka_producer_record_send_total{application=\"opentelemetry-processor\"}[1m]))",
+          "expr": "sum(rate(kafka_producer_record_send_total{application=\"rascasse-processor\"}[1m]))",
           "legendFormat": "produced",
           "refId": "A"
         }
@@ -167,7 +167,7 @@
       },
       "targets": [
         {
-          "expr": "kafka_stream_alive_stream_threads{application=\"opentelemetry-processor\"}",
+          "expr": "kafka_stream_alive_stream_threads{application=\"rascasse-processor\"}",
           "legendFormat": "threads",
           "refId": "A"
         }
@@ -199,7 +199,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(kafka_producer_record_send_total{application=\"opentelemetry-replay\"}[1m]))",
+          "expr": "sum(rate(kafka_producer_record_send_total{application=\"rascasse-replay\"}[1m]))",
           "legendFormat": "produced",
           "refId": "A"
         }

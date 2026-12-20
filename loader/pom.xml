@@ -4,19 +4,19 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>io.github.sever0x</groupId>
-        <artifactId>opentelemetry-parent</artifactId>
+        <artifactId>rascasse-parent</artifactId>
         <version>0.0.1-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-    <artifactId>opentelemetry-loader</artifactId>
-    <name>opentelemetry-loader</name>
+    <artifactId>rascasse-loader</artifactId>
+    <name>rascasse-loader</name>
     <description>Batch loader</description>
 
     <dependencies>
         <dependency>
             <groupId>io.github.sever0x</groupId>
-            <artifactId>opentelemetry-common</artifactId>
+            <artifactId>rascasse-common</artifactId>
         </dependency>
 
         <dependency>

@@ -9,10 +9,10 @@
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>io.github.sever0x</groupId>
-    <artifactId>opentelemetry-parent</artifactId>
+    <artifactId>rascasse-parent</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <packaging>pom</packaging>
-    <name>opentelemetry-parent</name>
+    <name>rascasse-parent</name>
     <description>F1 telemetry streaming platform</description>
 
     <modules>
@@ -159,7 +159,7 @@
         <dependencies>
             <dependency>
                 <groupId>io.github.sever0x</groupId>
-                <artifactId>opentelemetry-common</artifactId>
+                <artifactId>rascasse-common</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

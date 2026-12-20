@@ -38,8 +38,8 @@ Each service exposes Micrometer meters on `/actuator/prometheus`. Prometheus scr
 five seconds. The services run on the host rather than in compose, so `config/prometheus/prometheus.yml`
 reaches them at `host.docker.internal:8080`, `:8081` and `:8082`.
 
-Every meter carries an `application` tag - `opentelemetry-replay`, `opentelemetry-processor`,
-`opentelemetry-serving`. The tag is added by a `MeterRegistryCustomizer` in each service, and both
+Every meter carries an `application` tag - `rascasse-replay`, `rascasse-processor`,
+`rascasse-serving`. The tag is added by a `MeterRegistryCustomizer` in each service, and both
 dashboards select on it.
 
 ## F1 replay - pipeline (`f1-pipeline`)
@@ -52,10 +52,10 @@ Answers one question: are the records moving?
 | --- | --- | --- |
 | Consumer lag per service | `sum by (application) (kafka_consumer_fetch_manager_records_lag{topic!~".+_(raw\|enriched)"})` | zero means the consumer keeps up; a hump means it fell behind and caught up |
 | Processor lag per input topic | the same gauge, split by topic, `.raw` topics only | which of the five input streams is behind |
-| Rows a second reaching serving | `rate(kafka_consumer_fetch_manager_records_consumed_total{application="opentelemetry-serving"}[1m])` | rows of `leaderboard.enriched` the read model takes in |
-| Records a second the processor writes | `rate(kafka_producer_record_send_total{application="opentelemetry-processor"}[1m])` | rows the processor produces |
-| Stream threads alive | `kafka_stream_alive_stream_threads{application="opentelemetry-processor"}` | 2 while healthy - the value of `num.stream.threads` |
-| Records a second replay sends | `rate(kafka_producer_record_send_total{application="opentelemetry-replay"}[1m])` | the pace of the broadcast |
+| Rows a second reaching serving | `rate(kafka_consumer_fetch_manager_records_consumed_total{application="rascasse-serving"}[1m])` | rows of `leaderboard.enriched` the read model takes in |
+| Records a second the processor writes | `rate(kafka_producer_record_send_total{application="rascasse-processor"}[1m])` | rows the processor produces |
+| Stream threads alive | `kafka_stream_alive_stream_threads{application="rascasse-processor"}` | 2 while healthy - the value of `num.stream.threads` |
+| Records a second replay sends | `rate(kafka_producer_record_send_total{application="rascasse-replay"}[1m])` | the pace of the broadcast |
 
 The lag gauge is the per-partition one, not `records_lag_max`: the max reads NaN while a consumer is
 idle, and a gap in a graph is not the same as a lag of zero.

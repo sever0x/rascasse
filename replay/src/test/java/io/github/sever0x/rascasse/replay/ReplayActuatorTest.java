@@ -36,7 +36,7 @@ class ReplayActuatorTest {
 
 	@Test
 	void prometheusPageCarriesTheApplicationTag() throws Exception {
-		assertThat(get("/actuator/prometheus")).contains("application=\"opentelemetry-replay\"");
+		assertThat(get("/actuator/prometheus")).contains("application=\"rascasse-replay\"");
 	}
 
 	private String get(String path) throws Exception {

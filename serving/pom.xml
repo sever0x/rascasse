@@ -4,13 +4,13 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>io.github.sever0x</groupId>
-        <artifactId>opentelemetry-parent</artifactId>
+        <artifactId>rascasse-parent</artifactId>
         <version>0.0.1-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-    <artifactId>opentelemetry-serving</artifactId>
-    <name>opentelemetry-serving</name>
+    <artifactId>rascasse-serving</artifactId>
+    <name>rascasse-serving</name>
     <description>Read-model and REST serving</description>
 
     <dependencies>
@@ -27,7 +27,7 @@
         </dependency>
         <dependency>
             <groupId>io.github.sever0x</groupId>
-            <artifactId>opentelemetry-common</artifactId>
+            <artifactId>rascasse-common</artifactId>
         </dependency>
 
         <dependency>

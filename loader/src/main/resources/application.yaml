@@ -1,6 +1,6 @@
 spring:
   application:
-    name: opentelemetry-loader
+    name: rascasse-loader
 
 blob-store:
   local:
