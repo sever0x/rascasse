@@ -227,7 +227,7 @@ class SessionProcessorGoldenTest {
 			assertThat(first.sessionBest()).isEqualTo(new BestLap(44, 1, "1:30.000"));
 
 			RawEvent restart = weather(Instant.parse("2023-05-28T12:00:00Z"), 0);
-			driver.pipe(new RawEvent(restart.sessionKey(), newer, null, restart.type(), restart.eventTime(), restart.payload()));
+			driver.pipe(new RawEvent(restart.sessionKey(), newer, null, restart.type(), restart.eventTime(), restart.payload(), null, null));
 			SessionState reset = lastOf(driver.stateValues());
 			assertThat(reset.runId()).isEqualTo(newer);
 			assertThat(reset.version()).isEqualTo(1);
@@ -246,8 +246,8 @@ class SessionProcessorGoldenTest {
 	@Test
 	void aRecordThisBuildCannotReadIsDroppedWithoutStoppingTheStream() {
 		try (ProcessorDriver driver = new ProcessorDriver()) {
-			driver.pipe(new RawEvent(9094, RUN, null, "race_control", null, MAPPER.createObjectNode()));
-			driver.pipe(new RawEvent(9094, RUN, null, "race_control", Instant.parse("2023-05-28T13:10:00Z"), null));
+			driver.pipe(new RawEvent(9094, RUN, null, "race_control", null, MAPPER.createObjectNode(), null, null));
+			driver.pipe(new RawEvent(9094, RUN, null, "race_control", Instant.parse("2023-05-28T13:10:00Z"), null, null, null));
 			ObjectNode noNumber = MAPPER.createObjectNode();
 			noNumber.put("lap_number", "one");
 			driver.pipe(RawEvent.of(9094, RUN, StreamType.LAPS, Instant.parse("2023-05-28T13:10:00Z"), noNumber));

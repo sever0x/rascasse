@@ -16,7 +16,7 @@ import java.util.stream.Collectors;
  *   <li>{@link Role#TIMESERIES} - the record carries its own event time in {@link #timestampField};
  *       replay merges these straight by time.</li>
  *   <li>{@link Role#DERIVED_TIME} - no timestamp on the record, but it is reconstructable. Only
- *       {@code stints} so far: its moment is {@code laps[lap_number == lap_start].date_start}.</li>
+ *       {@code stints} so far: its moment is the start of the first lap on the new tyre.</li>
  *   <li>{@link Role#STATIC} - aggregate/roster data with no meaningful event time; replay emits it
  *       once, off the timeline, before or after it as the {@link Release} says.</li>
  * </ul>

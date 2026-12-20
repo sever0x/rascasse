@@ -168,7 +168,7 @@ telemetry charts off `car_data`, Kubernetes and AWS.
    `Role` encodes the central finding about OpenF1 timestamps and drives replay's whole strategy:
    - `TIMESERIES` — record carries its own time in `timestampField`; merged straight by time.
    - `DERIVED_TIME` — no timestamp, but reconstructable. Only `stints` (`StintTimeResolver`): the
-     first stint at `laps[lap_start].date_start`, a later one at `laps[lap_start + 1].date_start`;
+     start of the first lap on the stint's tyre, found by `laps.is_pit_out_lap`;
      materialized into an `InMemoryTape` and merged alongside the timeseries.
    - `STATIC` — roster/aggregate data with no event time; emitted once, off the timeline.
 
@@ -186,8 +186,8 @@ telemetry charts off `car_data`, Kubernetes and AWS.
 
 3. **`RawEvent`** (`common`) — the Kafka envelope: `sessionKey`, `runId` (the broadcast that produced
    it, never null), `driverNumber` (null for session-keyed streams), `type` (= `StreamType.id()`),
-   `eventTime`, and the untouched OpenF1 record as `payload`. The processor branches on `type`, not
-   on the topic.
+   `eventTime`, the untouched OpenF1 record as `payload`, and `stintFirstLap` and `stintPitStop` (on
+   `stints` only). The processor branches on `type`, not on the topic.
 
 4. **`EnrichedRow`** (`common`) — one row of the leaderboard, and the only contract between
    `processor`, `serving` and the browser: the value on `leaderboard.enriched`, the body of the REST
@@ -286,9 +286,16 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   were over). A run that ends with either flag set is `CANCELLED`, not `FINISHED`. The results go
   through `emit` like any record, stamped with the playhead, or with the session start on an empty
   timeline.
-- A later stint is placed at the start of the lap after `lap_start` - in a race the out-lap - so the
-  new tyre appears as the car leaves the pit lane. In practice and qualifying OpenF1 flags
-  `lap_start` itself as the out-lap, so there the tyre shows one lap late and its age is one lower.
+- A stint is placed at the start of the first lap on its tyre (`RawEvent.stintFirstLap`), so the new
+  tyre appears as the car leaves the pit lane. `lap_start` names that lap in most sessions, but the
+  in-lap before it in Monaco 2023 and 2026, so `StintTimeResolver` picks the one of `lap_start` and
+  `lap_start + 1` that `laps.is_pit_out_lap` flags. After stops on two laps in a row both are flagged,
+  and one out-lap goes to one stint. Read `stintFirstLap`, never `lap_start`, downstream.
+- `stintPitStop` is `false` when neither `lap_start` nor the lap after it is an out-lap. OpenF1 then
+  split a stint where no car went through the pit lane (the suspended starts of Spa 2025 and the Miami
+  sprint 2025), and `FeedMapper` writes no `PIT_STOP` for it. A red flag is not this case: OpenF1 flags
+  the laps out of the pit lane after it as out-laps. `null` (no laps on record, or an older record)
+  still gives a `PIT_STOP`.
 - `replay.telemetry` (`boolean`, default `false`) keeps `car_data` and `location` out of the merge.
   A run keeps the value it started with. Kafka keeps the two topics for `replay.telemetry-retention`
   (`6h`) only; `spring.kafka.admin.modify-topic-configs=true` applies it to topics that already exist,
@@ -348,8 +355,11 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   is read once. `processor` reads it with its own serde and ignores the `__TypeId__` header replay
   sets. Sector 3 of a lap never opens on a tick: the next lap starts about 0.45 s before sector 3
   ends, so the lap record opens it.
-- After an upgrade the old `driver-state` changelog still reads; only `heldLap` is lost, which costs
-  one lap with no `lastLap`.
+- After an upgrade the old `driver-state` changelog still reads, because the serde ignores unknown
+  fields. A field the old state does not carry comes back `null`: `heldLap` costs one lap with no
+  `lastLap`, and `stintFirstLap` (old name `stintLapStart`) holds the tyre age at the age it was fitted
+  at until the next stint. A `stints` record written before `stintFirstLap` gives the same frozen age
+  and a `PIT_STOP` with no lap.
 
 ### Read-model and stream invariants
 

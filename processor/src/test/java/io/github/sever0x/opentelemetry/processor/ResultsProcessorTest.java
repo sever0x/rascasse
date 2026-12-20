@@ -109,7 +109,7 @@ class ResultsProcessorTest {
 			driver.results();
 
 			RawEvent third = after.get(2);
-			driver.pipe(new RawEvent(third.sessionKey(), newer, null, third.type(), third.eventTime(), third.payload()));
+			driver.pipe(new RawEvent(third.sessionKey(), newer, null, third.type(), third.eventTime(), third.payload(), null, null));
 			List<SessionResults> afterRestart = driver.results();
 			assertThat(afterRestart).hasSize(1);
 			SessionResults fresh = afterRestart.getFirst();

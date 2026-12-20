@@ -232,7 +232,7 @@ public class EnrichProcessor implements Processor<String, RawEvent, String, Enri
 		return state.toBuilder()
 				.changedAt(event.eventTime())
 				.stint(stintNumber,
-						Payloads.intField(event.payload(), "lap_start"),
+						event.stintFirstLap(),
 						Payloads.stringField(event.payload(), "compound"),
 						Payloads.intField(event.payload(), "tyre_age_at_start"))
 				.build();
