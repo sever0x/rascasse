@@ -155,6 +155,8 @@ describe('DashboardLayout', () => {
 
 	it('draggingASplitterResizesAndSavesOnRelease', () => {
 		measured();
+		// jsdom knows no active pointer 2 and throws on its capture; a browser always has one here.
+		vi.spyOn(Element.prototype, 'setPointerCapture').mockImplementation(() => {});
 		render(<DashboardLayout blocks={BLOCKS}/>);
 		const splitter = screen.getAllByRole('separator', {name: 'Resize panels'})[0];
 

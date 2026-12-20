@@ -26,8 +26,7 @@ function subscribe(onChange) {
 
 /**
  * How the dashboard arranges its panels on this screen: `tiling` (side by side, movable), `stack`
- * (one under another) or `tabs` (one at a time). A browser without `matchMedia`, such as the test
- * DOM, gets `tiling`.
+ * (one under another) or `tabs` (one at a time). A browser without `matchMedia` gets `tiling`.
  */
 export function useLayoutMode() {
 	return useSyncExternalStore(subscribe, currentMode, () => 'tiling');
