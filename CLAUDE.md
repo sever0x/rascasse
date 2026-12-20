@@ -476,9 +476,6 @@ them (a cache with a TTL, an index, a benchmark). Behavior-neutral changes must 
 architecture spec (*how*), a design document per phase, and guides.
 Read the relevant document before non-trivial work. Do not cite it from the code.
 
-The project was called `opentelemetry` until December 2026. Older documents keep that name: read
-`io.github.sever0x.rascasse` for the package and `rascasse-*` for the modules.
-
 A task handed to agents has one package, `docs/plans/<task>/`: `README.md` (start here: state of the
 code, what to read per task, open questions), `BRIEF.md` (rules for every agent), `DESIGN.md`,
 `PLAN.md`, `reports/`. The track map is `docs/plans/track-map/`. Worktrees have no `docs/`: read it
