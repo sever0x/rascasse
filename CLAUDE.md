@@ -40,8 +40,8 @@ stays complete.
 
 ### 2. Check the current docs before analysis or implementation
 
-This stack is newer than any model's memory: Java 25, Spring Boot 4.1.1, Jackson 3.1.5
-(`tools.jackson.*`), kafka-clients 4.2.1. Package names, starter names and defaults moved between
+This stack is newer than any model's memory: Java 25, Spring Boot 4.2.0, Jackson 3.1.8
+(`tools.jackson.*`), kafka-clients 4.4.0. Package names, starter names and defaults moved between
 the last major versions, so recall is unreliable here. Boot 4.1 also moved classes between
 artifacts - `WebMvcAutoConfiguration` now lives in `spring-boot-webmvc`, not in
 `spring-boot-autoconfigure` - so read the jar you actually resolve, not the one you remember.
@@ -64,7 +64,7 @@ sessions are downloaded once into a local archive, then *replayed* as if live th
 stream processor and a browser dashboard. Everything is driven from the archive — there is no live
 data source.
 
-Maven multi-module, Java 25, Spring Boot 4.1.1. Modules: `common`, `loader`, `replay`, `processor`,
+Maven multi-module, Java 25, Spring Boot 4.2.0. Modules: `common`, `loader`, `replay`, `processor`,
 `serving`, plus `frontend` (Vite + React, not a Maven module).
 
 ## Build & run
@@ -475,6 +475,9 @@ them (a cache with a TTL, an index, a benchmark). Behavior-neutral changes must 
 `docs/` is gitignored, so it is local only, but it holds the design record: ADRs (*why*), the
 architecture spec (*how*), a design document per phase, and guides.
 Read the relevant document before non-trivial work. Do not cite it from the code.
+
+The project was called `opentelemetry` until December 2026. Older documents keep that name: read
+`io.github.sever0x.rascasse` for the package and `rascasse-*` for the modules.
 
 A task handed to agents has one package, `docs/plans/<task>/`: `README.md` (start here: state of the
 code, what to read per task, open questions), `BRIEF.md` (rules for every agent), `DESIGN.md`,
