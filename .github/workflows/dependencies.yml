@@ -32,6 +32,10 @@ jobs:
       # dependency-check, which is rate-limited without one.
       - name: Scan Maven and npm dependencies
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        # Trivy skips npm devDependencies by default, and every package of the dashboard but React is
+        # one. eslint, vite and vitest run on the developer's machine and in CI, so they count.
+        env:
+          TRIVY_INCLUDE_DEV_DEPS: 'true'
         with:
           scan-type: fs
           scan-ref: .
