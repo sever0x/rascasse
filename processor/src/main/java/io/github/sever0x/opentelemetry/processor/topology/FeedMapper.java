@@ -28,8 +28,10 @@ import java.util.List;
  *
  * <p>Each source gets its own node and its own sink; nothing is merged, so each stays in the
  * subtopology it already belongs to. A {@code stints} record becomes a pit stop only from the second
- * stint on, placed on the lap the driver came in on: the one before the first lap on the new tyre. Its
- * {@code lap_end} - the lap the driver will pit on next - is not read.
+ * stint on, placed on the lap the driver came in on: the one before the first lap on the new tyre. A stint
+ * that replay marks as no pit stop ({@link RawEvent#stintPitStop()} {@code false}) gives none: OpenF1 split
+ * it where no car went through the pit lane. Its {@code lap_end} - the lap the driver will pit on next - is
+ * not read.
  *
  * <p>The id is {@link FeedEvent#idOf} of the raw record, written to JSON by one mapper, so a record the
  * processor reads twice gives the same id and the same event. A record this build cannot read is
@@ -111,7 +113,7 @@ public final class FeedMapper {
 			LOG.warn("stints record for session {} carries no stint number this build can read, dropped", event.sessionKey());
 			return null;
 		}
-		if (stintNumber <= 1) {
+		if (stintNumber <= 1 || Boolean.FALSE.equals(event.stintPitStop())) {
 			return null;
 		}
 		return new FeedEvent(event.sessionKey(), event.runId(), id(event), event.eventTime(), FeedKind.PIT_STOP,

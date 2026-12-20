@@ -67,7 +67,7 @@ final class RawEvents {
 	static RawEvent ofUnknownType(long sessionKey, Instant runId, int driverNumber, Instant eventTime) {
 		ObjectNode payload = MAPPER.createObjectNode();
 		payload.put("driver_number", driverNumber);
-		return new RawEvent(sessionKey, runId, driverNumber, "no_such_stream", eventTime, payload, null);
+		return new RawEvent(sessionKey, runId, driverNumber, "no_such_stream", eventTime, payload, null, null);
 	}
 
 	/** An {@code intervals} record whose gap is a number, as OpenF1 sends it for most of a race. */
@@ -146,7 +146,8 @@ final class RawEvents {
 		payload.put("lap_end", lapEnd);
 		payload.put("compound", compound);
 		payload.put("tyre_age_at_start", tyreAgeAtStart);
-		return RawEvent.ofStint(sessionKey, runId, eventTime, payload, stintNumber > 1 ? lapStart + 1 : lapStart);
+		return RawEvent.ofStint(sessionKey, runId, eventTime, payload, stintNumber > 1 ? lapStart + 1 : lapStart,
+				stintNumber > 1 ? Boolean.TRUE : null);
 	}
 
 	private static void putOrNull(ObjectNode payload, String field, String value) {

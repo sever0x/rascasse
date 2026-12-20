@@ -19,6 +19,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.zip.GZIPInputStream;
@@ -148,8 +149,10 @@ final class FixtureRace {
 	}
 
 	/**
-	 * The stints with the first lap and the time {@code StintTimeResolver} gives them. Its fallbacks for a
-	 * missing lap are left out: every later stint of the fixtures has its out-lap.
+	 * The stints with the first lap and the time {@code StintTimeResolver} gives them. A copy of its rule,
+	 * because {@code processor} does not depend on {@code replay}. Left out, because no later stint of the
+	 * fixtures needs it: the lap never driven after a car came in for good, and the end of the lap before
+	 * as the time of a first lap with no start.
 	 */
 	private static List<RawEvent> stints(long sessionKey, Instant runId, Instant sessionStart) {
 		Map<String, JsonNode> laps = new HashMap<>();
@@ -165,14 +168,18 @@ final class FixtureRace {
 			int driver = stint.get("driver_number").asInt();
 			int lapStart = stint.get("lap_start").asInt();
 			int firstLap = lapStart;
+			Boolean pitStop = null;
 			if (stint.get("stint_number").asInt() > 1) {
-				boolean named = isOutLap(laps.get(driver + ":" + lapStart)) && previousFirstLap.get(driver) != lapStart;
-				firstLap = !named && isOutLap(laps.get(driver + ":" + (lapStart + 1))) ? lapStart + 1 : lapStart;
+				boolean taken = Objects.equals(previousFirstLap.get(driver), lapStart);
+				boolean named = isOutLap(laps.get(driver + ":" + lapStart)) && !taken;
+				boolean nextIsOutLap = isOutLap(laps.get(driver + ":" + (lapStart + 1)));
+				firstLap = !named && (taken || nextIsOutLap) ? lapStart + 1 : lapStart;
+				pitStop = named || taken || nextIsOutLap;
 			}
 			previousFirstLap.put(driver, firstLap);
 			JsonNode lap = laps.get(driver + ":" + firstLap);
 			Instant time = lap == null ? sessionStart : timeOf(lap, "date_start", sessionStart);
-			events.add(RawEvent.ofStint(sessionKey, runId, time, stint, firstLap));
+			events.add(RawEvent.ofStint(sessionKey, runId, time, stint, firstLap, pitStop));
 		}
 		return events;
 	}

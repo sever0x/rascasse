@@ -24,6 +24,11 @@ import java.util.Objects;
  *   <li>{@code stintFirstLap} - only on {@code stints}: the first lap driven on the stint's tyre. Replay
  *       finds it among the driver's laps, because {@code lap_start} names that lap in most sessions and
  *       the lap before it in others. {@code null}, and absent from the JSON, on every other stream.</li>
+ *   <li>{@code stintPitStop} - only on a later {@code stints} record: whether the car went through the
+ *       pit lane for the stint. {@code false} when neither {@code lap_start} nor the lap after it is an
+ *       out-lap: OpenF1 then split a stint where no car stopped, as at the suspended starts of Spa 2025
+ *       and the Miami sprint 2025. {@code null} when replay could not tell - no laps for the driver, the
+ *       first stint, a record written before the field - and absent from the JSON then.</li>
  * </ul>
  *
  * <p><b>Why the run needs an id.</b> One session can be broadcast more than once, and a second run
@@ -47,7 +52,8 @@ public record RawEvent(
 		String type,
 		Instant eventTime,
 		JsonNode payload,
-		@JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Integer stintFirstLap
+		@JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Integer stintFirstLap,
+		@JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean stintPitStop
 ) {
 
 	public RawEvent {
@@ -59,12 +65,14 @@ public record RawEvent(
 	 * streams) and the {@code type} id from the {@link StreamType}.
 	 */
 	public static RawEvent of(long sessionKey, Instant runId, StreamType type, Instant eventTime, JsonNode payload) {
-		return new RawEvent(sessionKey, runId, driverNumber(type, payload), type.id(), eventTime, payload, null);
+		return new RawEvent(sessionKey, runId, driverNumber(type, payload), type.id(), eventTime, payload, null, null);
 	}
 
-	/** The envelope of a {@code stints} record, with the first lap on its tyre. */
-	public static RawEvent ofStint(long sessionKey, Instant runId, Instant eventTime, JsonNode payload, @Nullable Integer stintFirstLap) {
-		return new RawEvent(sessionKey, runId, driverNumber(StreamType.STINTS, payload), StreamType.STINTS.id(), eventTime, payload, stintFirstLap);
+	/** The envelope of a {@code stints} record, with the first lap on its tyre and whether the car stopped for it. */
+	public static RawEvent ofStint(long sessionKey, Instant runId, Instant eventTime, JsonNode payload,
+			@Nullable Integer stintFirstLap, @Nullable Boolean stintPitStop) {
+		return new RawEvent(sessionKey, runId, driverNumber(StreamType.STINTS, payload), StreamType.STINTS.id(), eventTime, payload,
+				stintFirstLap, stintPitStop);
 	}
 
 	private static Integer driverNumber(StreamType type, JsonNode payload) {

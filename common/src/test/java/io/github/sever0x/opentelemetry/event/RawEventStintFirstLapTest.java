@@ -9,7 +9,7 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** The first lap of a stint travels in the envelope of a stint and takes no room in any other record. */
+/** The first lap of a stint and its pit stop travel in the envelope of a stint and take no room in any other record. */
 class RawEventStintFirstLapTest {
 
 	private static final Instant RUN = Instant.parse("2023-05-28T13:00:00Z");
@@ -18,7 +18,7 @@ class RawEventStintFirstLapTest {
 
 	@Test
 	void aStintKeepsItsFirstLapOverTheWire() {
-		RawEvent stint = RawEvent.ofStint(9094, RUN, RUN, mapper.readTree("{\"driver_number\":1}"), 56);
+		RawEvent stint = RawEvent.ofStint(9094, RUN, RUN, mapper.readTree("{\"driver_number\":1}"), 56, false);
 
 		RawEvent read = mapper.readValue(mapper.writeValueAsString(stint), RawEvent.class);
 
@@ -26,6 +26,7 @@ class RawEventStintFirstLapTest {
 		assertThat(read.driverNumber()).isEqualTo(1);
 		assertThat(read.type()).isEqualTo("stints");
 		assertThat(read.stintFirstLap()).isEqualTo(56);
+		assertThat(read.stintPitStop()).isFalse();
 	}
 
 	@Test
@@ -34,7 +35,7 @@ class RawEventStintFirstLapTest {
 
 		String json = mapper.writeValueAsString(position);
 
-		assertThat(json).doesNotContain("stintFirstLap");
+		assertThat(json).doesNotContain("stintFirstLap").doesNotContain("stintPitStop");
 		assertThat(mapper.readValue(json, RawEvent.class)).isEqualTo(position);
 	}
 }

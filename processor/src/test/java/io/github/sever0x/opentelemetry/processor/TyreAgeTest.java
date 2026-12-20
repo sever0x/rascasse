@@ -116,7 +116,7 @@ class TyreAgeTest extends AbstractTopologyTest {
 		ObjectNode payload = MAPPER.createObjectNode();
 		payload.put("driver_number", 16).put("stint_number", 2).put("lap_start", 22).put("compound", "HARD").put("tyre_age_at_start", 0);
 		laps.pipeInput("16", RawEvents.laps(SESSION_KEY, RUN, 16, RUN.plusSeconds(2000), 22, 105.0));
-		stints.pipeInput("16", RawEvent.ofStint(SESSION_KEY, RUN, RUN.plusSeconds(2000), payload, 22));
+		stints.pipeInput("16", RawEvent.ofStint(SESSION_KEY, RUN, RUN.plusSeconds(2000), payload, 22, true));
 		laps.pipeInput("16", RawEvents.laps(SESSION_KEY, RUN, 16, RUN.plusSeconds(2105), 23, 88.0));
 
 		assertThat(leaderboard.readValuesToList())

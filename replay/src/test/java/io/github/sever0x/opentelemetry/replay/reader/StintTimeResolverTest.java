@@ -196,6 +196,7 @@ class StintTimeResolverTest {
 
 		assertThat(events).extracting(RawEvent::eventTime).containsExactly(Instant.parse("2026-12-06T13:34:32Z"));
 		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(22);
+		assertThat(events).extracting(RawEvent::stintPitStop).containsExactly(true);
 	}
 
 	@Test
@@ -213,11 +214,41 @@ class StintTimeResolverTest {
 
 		assertThat(events).extracting(RawEvent::driverNumber).containsExactly(1, 2, 1, 2);
 		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(58, 58, 59, 59);
+		assertThat(events).extracting(RawEvent::stintPitStop).containsOnly(true);
 	}
 
 	@Test
-	void aTyreChangedWithNoOutLapStartsOnLapStart() throws IOException {
-		// Spa 2025, driver 1: the tyre was changed before the restart, so neither lap is an out-lap.
+	void aStopOnTheOutLapOfThePreviousStintStartsOnTheLapAfterIt() throws IOException {
+		// lap_start names the in-lap. The driver pits on 57 and again on 58; lap 59 carries no flag.
+		stubLaps(
+				lap(1, 57, "2026-06-07T14:00:00Z", 80), outLap(1, 58, "2026-06-07T14:01:20Z", 80),
+				lap(1, 59, "2026-06-07T14:02:40Z", 80));
+		stubStints(stint(1, 2, 57, "HARD"), stint(1, 3, 58, "WET"));
+
+		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY, RUN_ID);
+
+		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(58, 59);
+		assertThat(events).extracting(RawEvent::eventTime)
+				.containsExactly(Instant.parse("2026-06-07T14:01:20Z"), Instant.parse("2026-06-07T14:02:40Z"));
+	}
+
+	@Test
+	void aStopOnTheOutLapOfThePreviousStintWithNoLapAfterItStartsOnTheLapNeverDriven() throws IOException {
+		// lap_start names the in-lap. The driver pits on 57, again on 58, and the session ends.
+		stubLaps(lap(1, 57, "2026-06-07T14:00:00Z", 80), outLap(1, 58, "2026-06-07T14:01:20Z", 80));
+		stubStints(stint(1, 2, 57, "HARD"), stint(1, 3, 58, "WET"));
+
+		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY, RUN_ID);
+
+		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(58, 59);
+		assertThat(events).extracting(RawEvent::eventTime)
+				.containsExactly(Instant.parse("2026-06-07T14:01:20Z"), Instant.parse("2026-06-07T14:02:40Z"));
+	}
+
+	@Test
+	void aStintWithNoOutLapStartsOnLapStartAndIsNoPitStop() throws IOException {
+		// Spa 2025, driver 1: OpenF1 splits the first stint at the suspended start. Neither lap is an
+		// out-lap, and OpenF1 records no pit stop until lap 12.
 		stubLaps(
 				lap(1, 2, "2025-07-27T14:23:00Z", 173.359),
 				lap(1, 3, "2025-07-27T14:25:53.359Z", 150));
@@ -226,6 +257,7 @@ class StintTimeResolverTest {
 		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY, RUN_ID);
 
 		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(2);
+		assertThat(events).extracting(RawEvent::stintPitStop).containsExactly(false);
 		assertThat(events).extracting(RawEvent::eventTime).containsExactly(Instant.parse("2025-07-27T14:23:00Z"));
 	}
 
@@ -238,6 +270,16 @@ class StintTimeResolverTest {
 		List<RawEvent> events = resolver.resolve(stints(), null, SESSION_START, SESSION_KEY, RUN_ID);
 
 		assertThat(events).extracting(RawEvent::eventTime).containsExactly(SESSION_START);
+	}
+
+	@Test
+	void aLaterStintWithNoLapOnRecordLeavesThePitStopUnknown() throws IOException {
+		stubStints(stint(1, 1, 1, "MEDIUM"), stint(1, 2, 20, "HARD"));
+
+		List<RawEvent> events = resolver.resolve(stints(), null, SESSION_START, SESSION_KEY, RUN_ID);
+
+		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(1, 20);
+		assertThat(events).extracting(RawEvent::stintPitStop).containsExactly(null, null);
 	}
 
 	private void stubLaps(String... lines) throws IOException {

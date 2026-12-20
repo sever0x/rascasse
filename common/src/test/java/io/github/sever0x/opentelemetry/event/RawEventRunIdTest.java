@@ -19,7 +19,7 @@ class RawEventRunIdTest {
 	@Test
 	void constructorRejectsANullRunId() {
 		assertThatThrownBy(() -> new RawEvent(9094, null, 1, StreamType.POSITION.id(),
-				Instant.parse("2023-05-28T13:00:00Z"), mapper.readTree("{}"), null))
+				Instant.parse("2023-05-28T13:00:00Z"), mapper.readTree("{}"), null, null))
 				.isInstanceOf(NullPointerException.class)
 				.hasMessageContaining("runId");
 	}

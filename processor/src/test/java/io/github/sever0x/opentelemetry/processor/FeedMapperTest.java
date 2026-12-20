@@ -140,8 +140,29 @@ class FeedMapperTest {
 		ObjectNode payload = MAPPER.createObjectNode();
 		payload.put("driver_number", 16).put("stint_number", 2).put("lap_start", 22).put("compound", "HARD");
 
-		FeedEvent pitStop = FeedMapper.map(RawEvent.ofStint(RACE, RUN, SESSION_START, payload, 22));
+		FeedEvent pitStop = FeedMapper.map(RawEvent.ofStint(RACE, RUN, SESSION_START, payload, 22, true));
 
+		assertThat(pitStop.lapNumber()).isEqualTo(21);
+	}
+
+	@Test
+	void aStintWithNoPitStopGivesNoFeedEvent() {
+		// Spa 2025, driver 1: OpenF1 splits the first stint at the suspended start, and no car stops.
+		ObjectNode payload = MAPPER.createObjectNode();
+		payload.put("driver_number", 1).put("stint_number", 2).put("lap_start", 2).put("compound", "MEDIUM");
+
+		assertThat(FeedMapper.map(RawEvent.ofStint(RACE, RUN, SESSION_START, payload, 2, false))).isNull();
+	}
+
+	@Test
+	void aStintThatDoesNotSayWhetherTheCarStoppedIsAPitStop() {
+		// A record written before stintPitStop existed, or one replay found no laps for.
+		ObjectNode payload = MAPPER.createObjectNode();
+		payload.put("driver_number", 16).put("stint_number", 2).put("lap_start", 22).put("compound", "HARD");
+
+		FeedEvent pitStop = FeedMapper.map(RawEvent.ofStint(RACE, RUN, SESSION_START, payload, 22, null));
+
+		assertThat(pitStop.kind()).isEqualTo(FeedKind.PIT_STOP);
 		assertThat(pitStop.lapNumber()).isEqualTo(21);
 	}
 
@@ -167,11 +188,11 @@ class FeedMapperTest {
 		ObjectNode payload = MAPPER.createObjectNode();
 		payload.put("driver_number", "not a number");
 		payload.put("stint_number", "two");
-		RawEvent stint = new RawEvent(RACE, RUN, null, "stints", SESSION_START, payload, null);
-		RawEvent noTime = new RawEvent(RACE, RUN, null, "overtakes", null, MAPPER.createObjectNode(), null);
+		RawEvent stint = new RawEvent(RACE, RUN, null, "stints", SESSION_START, payload, null, null);
+		RawEvent noTime = new RawEvent(RACE, RUN, null, "overtakes", null, MAPPER.createObjectNode(), null, null);
 
 		assertThat(FeedMapper.map(stint)).isNull();
 		assertThat(FeedMapper.map(noTime)).isNull();
-		assertThat(FeedMapper.map(new RawEvent(RACE, RUN, null, "race_control", SESSION_START, null, null))).isNull();
+		assertThat(FeedMapper.map(new RawEvent(RACE, RUN, null, "race_control", SESSION_START, null, null, null))).isNull();
 	}
 }

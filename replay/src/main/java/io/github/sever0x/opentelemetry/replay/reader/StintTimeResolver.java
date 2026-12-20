@@ -22,7 +22,8 @@ import java.util.stream.Stream;
  *
  * <p>A stint record carries no timestamp - only a lap number, {@code lap_start}. A stint starts when the
  * driver starts the first lap on its tyre, so the new tyre goes on screen as the car leaves the pit lane.
- * That lap also goes into the envelope, as {@link RawEvent#stintFirstLap()}.
+ * That lap also goes into the envelope, as {@link RawEvent#stintFirstLap()}, with
+ * {@link RawEvent#stintPitStop()}: whether the car went through the pit lane for the stint.
  *
  * <p>{@code lap_start} does not always name that lap. In most sessions it is the out-lap; in some races
  * (Monaco 2023 and 2026) it is the in-lap, and the out-lap is the one after it. {@code is_pit_out_lap} on
@@ -55,16 +56,17 @@ public class StintTimeResolver {
 			String driver = text(node, StreamType.STINTS.partitionKey().field());
 			Integer lapStart = intValue(node, "lap_start");
 			if (driver == null || lapStart == null) {
-				events.add(RawEvent.ofStint(sessionKey, runId, sessionStart, node, lapStart));
+				events.add(RawEvent.ofStint(sessionKey, runId, sessionStart, node, lapStart, null));
 				continue;
 			}
 			Map<Integer, Lap> driverLaps = lapTable.getOrDefault(driver, Map.of());
 			Integer stintNumber = intValue(node, "stint_number");
-			int firstLap = stintNumber != null && stintNumber > 1
+			FirstLap first = stintNumber != null && stintNumber > 1
 					? firstLap(driverLaps, lapStart, previousFirstLap.get(driver))
-					: lapStart;
-			previousFirstLap.put(driver, firstLap);
-			events.add(RawEvent.ofStint(sessionKey, runId, startOf(driverLaps, firstLap, sessionStart), node, firstLap));
+					: new FirstLap(lapStart, null);
+			previousFirstLap.put(driver, first.lap());
+			events.add(RawEvent.ofStint(sessionKey, runId, startOf(driverLaps, first.lap(), sessionStart), node,
+					first.lap(), first.pitStop()));
 		}
 		events.sort(Comparator.comparing(RawEvent::eventTime));
 		return events;
@@ -87,24 +89,29 @@ public class StintTimeResolver {
 	/**
 	 * The first lap on the tyre of a stint after the first: {@code lapStart} or the lap after it, whichever
 	 * is the out-lap. When a driver pits on two laps in a row both are, and one out-lap belongs to one
-	 * stint, so {@code lapStart} is passed over if the previous stint began on it.
+	 * stint, so {@code lapStart} is passed over if the previous stint began on it - then the lap after it
+	 * is the first, flagged or not.
 	 *
-	 * <p>When neither is an out-lap the tyre was changed off the pit lane's record - under a red flag or
-	 * before a restart - and {@code lapStart} stands. When the driver has no lap after {@code lapStart},
-	 * the car came in and did not go out again, so the first lap is the one never driven.
+	 * <p>When the driver has no lap after {@code lapStart}, the car came in and did not go out again, so
+	 * the first lap is the one never driven. When neither lap is an out-lap, no car went through the pit
+	 * lane: OpenF1 split the stint at a suspended start (Spa 2025, the Miami sprint 2025) and records no
+	 * pit stop there. {@code lapStart} then stands, and the stint is no pit stop. A red flag is not this
+	 * case: the cars leave the pit lane after it, and OpenF1 flags those laps as out-laps.
+	 *
+	 * <p>With neither lap on record, nothing tells whether the car stopped, and the pit stop is unknown.
 	 */
-	private static int firstLap(Map<Integer, Lap> driverLaps, int lapStart, @Nullable Integer previousFirstLap) {
+	private static FirstLap firstLap(Map<Integer, Lap> driverLaps, int lapStart, @Nullable Integer previousFirstLap) {
 		Lap named = driverLaps.get(lapStart);
 		Lap next = driverLaps.get(lapStart + 1);
-		boolean namedIsOutLap = named != null && named.outLap();
 		boolean taken = previousFirstLap != null && previousFirstLap == lapStart;
-		if (namedIsOutLap && !taken) {
-			return lapStart;
+		if (named != null && named.outLap() && !taken) {
+			return new FirstLap(lapStart, true);
 		}
-		if (next == null) {
-			return named == null || namedIsOutLap ? lapStart : lapStart + 1;
+		boolean cameInForGood = named != null && next == null;
+		if (taken || cameInForGood || next != null && next.outLap()) {
+			return new FirstLap(lapStart + 1, true);
 		}
-		return next.outLap() ? lapStart + 1 : lapStart;
+		return new FirstLap(lapStart, named == null && next == null ? null : false);
 	}
 
 	/** The start of {@code lap}, else the end of the lap before it, else the start of that one. */
@@ -175,6 +182,10 @@ public class StintTimeResolver {
 	private static boolean flag(JsonNode node, String field) {
 		JsonNode value = node.get(field);
 		return value != null && value.isBoolean() && value.booleanValue();
+	}
+
+	/** The first lap on the tyre of a stint, and whether the car went through the pit lane for it. */
+	private record FirstLap(int lap, @Nullable Boolean pitStop) {
 	}
 
 	private record Lap(@Nullable Instant dateStart, @Nullable Double duration, boolean outLap) {
