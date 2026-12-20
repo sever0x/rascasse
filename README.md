@@ -1,4 +1,6 @@
-# F1 telemetry replay platform
+# Rascasse
+
+Past F1 sessions, replayed as if live.
 
 Historical Formula 1 sessions are downloaded once from [OpenF1](https://openf1.org) into a local
 archive, then replayed as if they were live: through Kafka, into a Kafka Streams processor, into a
@@ -6,6 +8,9 @@ Redis read model, and out to a browser dashboard over server-sent events. There 
 source - the archive drives everything.
 
 Built as a learning project for event-driven systems. Java 25, Spring Boot 4.2, Maven multi-module.
+
+The name comes from La Rascasse, a corner of the Monaco circuit. Unofficial project, not associated with
+Formula 1.
 
 ![The dashboard on lap 38 of the 2023 Monaco race](assets/dashboard-race.png)
 

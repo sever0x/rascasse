@@ -13,7 +13,7 @@
     <version>0.0.1-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>rascasse-parent</name>
-    <description>F1 telemetry streaming platform</description>
+    <description>Rascasse: F1 telemetry streaming platform</description>
 
     <modules>
         <module>common</module>
