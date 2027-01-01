@@ -24,6 +24,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -33,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Component
 public class ApiDataLoader {
@@ -43,7 +45,7 @@ public class ApiDataLoader {
 
 	/**
 	 * The streams fetched with one request each, in ingestion order. The manifest lists its
-	 * entries in this order too.
+	 * entries in this order too, except a stream that only a later run could fetch: that one goes last.
 	 * The {@code championship_*_before} streams are absent because no endpoint serves them.
 	 */
 	private static final List<StreamType> SIMPLE_STREAMS = List.of(
@@ -65,6 +67,12 @@ public class ApiDataLoader {
 	/** The heavy streams, fetched window by window after all the others. */
 	private static final List<StreamType> CHUNKED_STREAMS = List.of(StreamType.CAR_DATA, StreamType.LOCATION);
 
+	/**
+	 * The sessions OpenF1 always publishes a result for. An empty one means "not yet", however long ago
+	 * the session ended, so it is not checkpointed and the session stays incomplete.
+	 */
+	private static final Set<String> SESSIONS_WITH_A_RESULT = Set.of("Race", "Sprint", "Qualifying", "Sprint Qualifying");
+
 	private final ApiRetriever apiRetriever;
 
 	private final BlobStore blobStore;
@@ -79,7 +87,9 @@ public class ApiDataLoader {
 
 	private final SessionIndexWriter sessionIndexWriter;
 
-	public ApiDataLoader(ApiRetriever apiRetriever, BlobStore blobStore, TelemetrySerializer telemetrySerializer, StorageKeyBuilder storageKeyBuilder, ObjectMapper objectMapper, IngestionProperties ingestionProperties, SessionIndexWriter sessionIndexWriter) {
+	private final Clock clock;
+
+	public ApiDataLoader(ApiRetriever apiRetriever, BlobStore blobStore, TelemetrySerializer telemetrySerializer, StorageKeyBuilder storageKeyBuilder, ObjectMapper objectMapper, IngestionProperties ingestionProperties, SessionIndexWriter sessionIndexWriter, Clock clock) {
 		this.apiRetriever = apiRetriever;
 		this.blobStore = blobStore;
 		this.telemetrySerializer = telemetrySerializer;
@@ -87,6 +97,7 @@ public class ApiDataLoader {
 		this.objectMapper = objectMapper;
 		this.ingestionProperties = ingestionProperties;
 		this.sessionIndexWriter = sessionIndexWriter;
+		this.clock = clock;
 	}
 
 	public void load() {
@@ -101,23 +112,23 @@ public class ApiDataLoader {
 	}
 
 	private void ingest() {
-		Long meetingKey = ingestionProperties.getMeetingKey();
-		boolean singleMeeting = meetingKey != null;
+		int year = ingestionProperties.getYear();
+		boolean wholeYear = ingestionProperties.getMeetingKeys().isEmpty();
 
-		// Two lock levels: the bucket-root lock means the *whole year* is ingested (full runs
+		// Two lock levels: the year lock means every meeting of the year is ingested (whole-year runs
 		// short-circuit on it before any API call), and each meeting carries its own lock
 		// (checked in ingestMeeting), so completed meetings are skipped in either mode.
-		if (!singleMeeting && blobStore.exists(ingestionProperties.getBucket(), storageKeyBuilder.bucketLockKey())) {
-			LOG.info("Bucket '{}' already fully ingested (.lock present) - nothing to do", ingestionProperties.getBucket());
+		if (wholeYear && blobStore.exists(ingestionProperties.getBucket(), storageKeyBuilder.yearLockKey(year))) {
+			LOG.info("Year {} already fully ingested (.lock present) - nothing to do", year);
 			return;
 		}
 
-		List<Meeting> meetings = singleMeeting ? apiRetriever.getMeetingByKey(meetingKey) : apiRetriever.getMeetings();
-		if (singleMeeting && meetings.isEmpty()) {
-			LOG.warn("No meeting found for meetingKey={} in year 2023 - nothing to do", meetingKey);
+		List<Meeting> meetings = selectMeetings(year, apiRetriever.getMeetings(year));
+		if (meetings.isEmpty()) {
+			LOG.warn("No meeting to ingest in year {} - nothing to do", year);
 			return;
 		}
-		LOG.info("Starting ingestion: {} meeting(s) found{}", meetings.size(), singleMeeting ? " (filtered to meetingKey=" + meetingKey + ")" : "");
+		LOG.info("Starting ingestion of year {}: {} meeting(s)", year, meetings.size());
 		int failed = 0;
 		for (Meeting meeting : meetings) {
 			failed += ingestMeeting(meeting);
@@ -125,29 +136,75 @@ public class ApiDataLoader {
 
 		if (failed > 0) {
 			LOG.warn("Ingestion finished with {} failed session(s) - rerun to resume", failed);
-		} else if (singleMeeting) {
-			// The meeting's own lock was written in ingestMeeting; the bucket-root lock stays off
-			// because the rest of the year is still missing and must remain loadable.
-			LOG.info("Ingestion finished for meetingKey={}", meetingKey);
 		} else {
-			writeLock(storageKeyBuilder.bucketLockKey());
-			LOG.info("Ingestion finished - bucket locked");
+			LOG.info("Ingestion finished for year {}", year);
+		}
+		// A run over listed meetings has not looked at the rest of the year, so it never closes it.
+		if (wholeYear && meetings.stream().allMatch(this::isLocked)) {
+			writeLock(storageKeyBuilder.yearLockKey(year));
+			LOG.info("Year {} complete - locked", year);
 		}
 	}
 
+	/**
+	 * Keeps the meetings this run is to ingest: the listed ones, or all of them, without the cancelled.
+	 *
+	 * @throws IllegalStateException if a listed key is not a meeting of the year, so that a typo stops the
+	 *                               run and does not pass for a finished one
+	 */
+	private List<Meeting> selectMeetings(int year, List<Meeting> meetings) {
+		List<Long> wanted = ingestionProperties.getMeetingKeys();
+		Set<Long> known = meetings.stream().map(Meeting::meetingKey).collect(Collectors.toSet());
+		List<Long> unknown = wanted.stream().filter(key -> !known.contains(key)).toList();
+		if (!unknown.isEmpty()) {
+			throw new IllegalStateException("ingestion.meeting-keys %s: no such meeting in year %d".formatted(unknown, year));
+		}
+
+		List<Meeting> selected = new ArrayList<>();
+		for (Meeting meeting : meetings) {
+			if (!wanted.isEmpty() && !wanted.contains(meeting.meetingKey())) {
+				continue;
+			}
+			if (Boolean.TRUE.equals(meeting.isCancelled())) {
+				LOG.info("Meeting meetingKey={} '{}' - skipped: cancelled", meeting.meetingKey(), meeting.meetingName());
+				continue;
+			}
+			selected.add(meeting);
+		}
+		return selected;
+	}
+
+	private boolean isLocked(Meeting meeting) {
+		return blobStore.exists(ingestionProperties.getBucket(), storageKeyBuilder.meetingLockKey(meetingCoords(meeting)));
+	}
+
 	private int ingestMeeting(Meeting meeting) {
-		String lockKey = storageKeyBuilder.meetingLockKey(meetingCoords(meeting));
-		if (blobStore.exists(ingestionProperties.getBucket(), lockKey)) {
+		if (isLocked(meeting)) {
 			LOG.info("Meeting meetingKey={} '{}' - skipped, already fully ingested (.lock present)", meeting.meetingKey(), meeting.meetingName());
 			return 0;
 		}
 
-		List<Session> sessions = apiRetriever.getSessionsByMeeting(meeting.meetingKey());
-		LOG.info("Meeting meetingKey={} '{}' - {} session(s)", meeting.meetingKey(), meeting.meetingName(), sessions.size());
+		List<Session> sessions = apiRetriever.getSessionsByMeeting(ingestionProperties.getYear(), meeting.meetingKey());
+		if (sessions.isEmpty()) {
+			// "No data" today says nothing about tomorrow, so the meeting must stay open.
+			LOG.warn("Meeting meetingKey={} '{}' - no sessions listed, left unlocked", meeting.meetingKey(), meeting.meetingName());
+			return 0;
+		}
+		List<Session> selected = selectSessions(sessions);
+		LOG.info("Meeting meetingKey={} '{}' - {} session(s)", meeting.meetingKey(), meeting.meetingName(), selected.size());
 		int failed = 0;
-		for (Session session : sessions) {
+		// Not over yet, or still without a result. They have not failed, but the lock would hide them from
+		// every later run.
+		int pending = 0;
+		for (Session session : selected) {
+			if (!isSettled(session)) {
+				pending++;
+				continue;
+			}
 			try {
-				ingestSession(meeting, session);
+				if (!ingestSession(meeting, session)) {
+					pending++;
+				}
 			} catch (Exception e) {
 				// Leave the session manifest marked incomplete so the next run resumes it
 				// from the checkpoint instead of aborting the whole ingestion.
@@ -156,21 +213,62 @@ public class ApiDataLoader {
 			}
 		}
 
-		if (failed == 0) {
-			writeLock(lockKey);
+		if (failed == 0 && pending == 0) {
+			writeLock(storageKeyBuilder.meetingLockKey(meetingCoords(meeting)));
 			LOG.info("Meeting meetingKey={} '{}' complete - locked", meeting.meetingKey(), meeting.meetingName());
+		} else {
+			LOG.info("Meeting meetingKey={} '{}' left unlocked: {} session(s) failed, {} not ready to archive",
+					meeting.meetingKey(), meeting.meetingName(), failed, pending);
 		}
 		return failed;
 	}
 
-	private void ingestSession(Meeting meeting, Session session) {
+	/**
+	 * Keeps the sessions of a meeting that the archive is to hold, in the order they took place. Neither
+	 * the order of the API answer nor that of the session keys follows the dates.
+	 */
+	private List<Session> selectSessions(List<Session> sessions) {
+		List<Session> selected = new ArrayList<>();
+		for (Session session : sessions) {
+			if (Boolean.TRUE.equals(session.isCancelled())) {
+				logSkipped(session, "cancelled");
+			} else if (session.sessionName() == null || !ingestionProperties.getSessionNames().contains(session.sessionName())) {
+				logSkipped(session, "not in session-names");
+			} else {
+				selected.add(session);
+			}
+		}
+		selected.sort(Comparator.comparing(Session::dateStart, Comparator.nullsLast(Comparator.naturalOrder())));
+		return selected;
+	}
+
+	/** Tells whether the session ended long enough ago for OpenF1 to have its final data. */
+	private boolean isSettled(Session session) {
+		if (session.dateEnd() == null) {
+			logSkipped(session, "no end time");
+			return false;
+		}
+		Instant settledAt = session.dateEnd().toInstant().plus(ingestionProperties.getSettleTime());
+		if (settledAt.isAfter(clock.instant())) {
+			logSkipped(session, "not settled until " + settledAt);
+			return false;
+		}
+		return true;
+	}
+
+	private void logSkipped(Session session, String reason) {
+		LOG.info("Session sessionKey={} '{}' - skipped: {}", session.sessionKey(), session.sessionName(), reason);
+	}
+
+	/** Returns whether the session is complete in the archive when the method ends. */
+	private boolean ingestSession(Meeting meeting, Session session) {
 		// The manifest doubles as the resume checkpoint: it lists every stream already persisted
 		// (chunked streams carry the parts done so far) and carries an ingest.complete flag.
 		// We load it, skip whatever it already covers, and append as we go.
 		SessionManifest existing = loadExistingManifest(meeting, session);
 		if (existing != null && existing.ingest() != null && existing.ingest().complete()) {
 			LOG.info("Session sessionKey={} '{}' - skipped, already complete", session.sessionKey(), session.sessionName());
-			return;
+			return true;
 		}
 
 		// Keyed by StreamType.id(); insertion order preserved for a stable manifest layout.
@@ -193,11 +291,17 @@ public class ApiDataLoader {
 			ingestChunked(meeting, session, type, streams, timeRange);
 		}
 
+		if (!streams.containsKey(StreamType.SESSION_RESULT.id())) {
+			LOG.warn("Session sessionKey={} '{}' has no result yet - left incomplete, the next run asks for it again",
+					session.sessionKey(), session.sessionName());
+			return false;
+		}
 		writeManifest(meeting, session, streams, timeRange, true);
 
 		long totalRecords = streams.values().stream().mapToLong(StreamEntry::records).sum();
 		long totalBytes = streams.values().stream().mapToLong(StreamEntry::sizeBytes).sum();
 		LOG.info("Session sessionKey={} done: {} streams, {} records, {}", session.sessionKey(), streams.size(), totalRecords, formatSize(totalBytes));
+		return true;
 	}
 
 	private void ingestSimple(Meeting meeting, Session session, StreamType type,
@@ -210,6 +314,10 @@ public class ApiDataLoader {
 		LOG.info("  fetching {}...", type.id());
 		List<JsonNode> records = sortByEventTime(apiRetriever.fetch(type, session.sessionKey()), type);
 		String file = storageKeyBuilder.simpleFile(type.id());
+		if (records.isEmpty() && isStillToCome(session, type, streams)) {
+			LOG.info("  {}: no data yet, the next run asks again", type.id());
+			return;
+		}
 		if (records.isEmpty()) {
 			// Checkpoint the empty result too (no blob written): otherwise every resume
 			// re-fetches all "no data" endpoints, wasting the 30 req/min budget.
@@ -222,6 +330,19 @@ public class ApiDataLoader {
 		blobStore.putObject(ingestionProperties.getBucket(), storageKeyBuilder.resolve(coords(meeting, session), file), new ByteArrayInputStream(bytes), bytes.length);
 		recordStream(meeting, session, simpleEntry(type, records.size(), bytes.length, file), streams, timeRange);
 		LOG.info("  {}: {} records, {}", type.id(), records.size(), formatSize(bytes.length));
+	}
+
+	/**
+	 * Tells whether an empty answer means "not yet" and not "never". It does for the result of a session
+	 * that always gets one, and for the standings after a race or a sprint while that result is missing.
+	 */
+	private static boolean isStillToCome(Session session, StreamType type, Map<String, StreamEntry> streams) {
+		return switch (type) {
+			case SESSION_RESULT -> SESSIONS_WITH_A_RESULT.contains(session.sessionName());
+			case CHAMPIONSHIP_DRIVERS, CHAMPIONSHIP_TEAMS -> !streams.containsKey(StreamType.SESSION_RESULT.id())
+					&& ("Race".equals(session.sessionName()) || "Sprint".equals(session.sessionName()));
+			default -> false;
+		};
 	}
 
 	/**
@@ -369,7 +490,7 @@ public class ApiDataLoader {
 		SessionManifest manifest = new SessionManifest(
 				SessionManifest.CURRENT_VERSION,
 				sessionInfo(meeting, session),
-				new IngestInfo(SOURCE, Instant.now().toString(), complete),
+				new IngestInfo(SOURCE, clock.instant().toString(), complete),
 				new TimeRange(timeRange.firstString(), timeRange.lastString()),
 				List.copyOf(streams.values()));
 		byte[] bytes = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(manifest);
@@ -392,7 +513,7 @@ public class ApiDataLoader {
 	}
 
 	private void writeLock(String key) {
-		byte[] bytes = Instant.now().toString().getBytes(StandardCharsets.UTF_8);
+		byte[] bytes = clock.instant().toString().getBytes(StandardCharsets.UTF_8);
 		blobStore.putObject(ingestionProperties.getBucket(), key, new ByteArrayInputStream(bytes), bytes.length);
 	}
 

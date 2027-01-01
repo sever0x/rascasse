@@ -8,9 +8,11 @@ blob-store:
 
 ingestion:
   bucket: f1-telemetry-raw
-  # Restrict ingestion to a single Grand Prix weekend (meeting_key from /meetings?year=2023).
-  # Leave unset/commented to ingest the whole 2023 season. 1210 = Monaco GP (Monte Carlo).
-  meeting-key: 1210
+  # The season to ingest, and the meetings of it (meeting_key from /meetings?year=<year>).
+  # 1210 = Monaco GP 2023. Another season: --ingestion.year=2026 --ingestion.meeting-keys=1308
+  # A whole season, which takes hours: --ingestion.year=2026 --ingestion.meeting-keys=
+  year: 2023
+  meeting-keys: [1210]
   # Sub-window size for a single OpenF1 request. ~2 min is the sweet spot:
   # response time grows super-linearly with window size, so larger is slower.
   window-duration-minutes: 2

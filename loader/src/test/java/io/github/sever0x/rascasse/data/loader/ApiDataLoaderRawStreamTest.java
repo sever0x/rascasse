@@ -14,6 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
 
@@ -97,6 +98,7 @@ class ApiDataLoaderRawStreamTest {
 	/** A stream missing here is never requested, and the session still reads as complete. */
 	@Test
 	void theManifestListsEveryStreamTheApiServesInIngestionOrder() {
+		answer("session_result", "{\"position\":1,\"driver_number\":1}");
 		load();
 
 		SessionManifest manifest = objectMapper.readValue(
@@ -179,12 +181,13 @@ class ApiDataLoaderRawStreamTest {
 
 		IngestionProperties properties = new IngestionProperties();
 		properties.setBucket(BUCKET);
-		properties.setMeetingKey(1210L);
+		properties.setYear(2023);
+		properties.setMeetingKeys(List.of(1210L));
 		properties.setPartDurationMinutes(4);
 		properties.setWindowDurationMinutes(2);
 		StorageKeyBuilder storageKeyBuilder = new StorageKeyBuilder();
 		new ApiDataLoader(StubbedApi.retrieverOver(restTemplate), blobStore, new TelemetrySerializer(objectMapper),
-				storageKeyBuilder, objectMapper, properties, new SessionIndexWriter(blobStore, storageKeyBuilder, objectMapper))
+				storageKeyBuilder, objectMapper, properties, new SessionIndexWriter(blobStore, storageKeyBuilder, objectMapper), Clock.systemUTC())
 				.load();
 	}
 

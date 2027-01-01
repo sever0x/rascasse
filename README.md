@@ -147,11 +147,14 @@ Every service serves `/actuator/health` and `/actuator/prometheus`.
 ./mvnw -pl loader spring-boot:run
 ```
 
-It is gated by `loader.autorun` (default `true`) and restricted by `ingestion.meeting-key`, which
-ships set to `1210` - the 2023 Monaco Grand Prix, five sessions. Unset it to ingest the whole 2023
-season, and expect it to take hours: all API traffic goes through a single client capped at 30
-requests a minute, and `car_data` and `location` are paged by slicing the timeline into two-minute
-windows.
+It is gated by `loader.autorun` (default `true`) and restricted by `ingestion.year` and
+`ingestion.meeting-keys`, which ship set to `2023` and `1210` - the 2023 Monaco Grand Prix, five
+sessions. OpenF1 has data from 2023 on. An empty `--ingestion.meeting-keys=` asks for the whole
+season. Expect that to take hours: all API traffic goes through a single client capped at 30 requests
+a minute, and `car_data` and `location` are paged by slicing the timeline into two-minute windows.
+
+The loader leaves out cancelled sessions, testing days and a session that ended less than six hours
+ago (`ingestion.settle-time`). Run it again later for that one.
 
 The championship standings before a session are derived, not downloaded. A separate run writes them
 into an archive already on disk:
@@ -189,7 +192,7 @@ What one race holds, taking session 9094 as the example: `car_data` 531 120 reco
 | `--replay.autorun=true` | broadcast on boot instead of waiting for the REST trigger |
 | `--replay.sink=console` | print records instead of producing them |
 | `--replay.telemetry=true` | also send `car_data` and `location`. Kafka keeps them for 6 hours |
-| `--ingestion.meeting-key=1210` | which Grand Prix weekend the loader ingests |
+| `--ingestion.year=2026` `--ingestion.meeting-keys=1308` | the season and the Grand Prix weekends the loader ingests |
 | `--blob-store.local.root-directory=<path>` | run from somewhere other than the repository root |
 | `--processor.store-type=rocksdb` | state on disk instead of in memory |
 
