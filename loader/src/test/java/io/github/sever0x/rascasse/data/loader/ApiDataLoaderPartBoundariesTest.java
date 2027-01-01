@@ -175,7 +175,7 @@ class ApiDataLoaderPartBoundariesTest {
 	private List<Window> carDataWindows() {
 		ArgumentCaptor<OffsetDateTime> from = ArgumentCaptor.forClass(OffsetDateTime.class);
 		ArgumentCaptor<OffsetDateTime> to = ArgumentCaptor.forClass(OffsetDateTime.class);
-		verify(apiRetriever, atLeastOnce()).getCarDataBySessionWindow(eq(SESSION_KEY), from.capture(), to.capture());
+		verify(apiRetriever, atLeastOnce()).fetchWindow(eq(StreamType.CAR_DATA), eq(SESSION_KEY), from.capture(), to.capture());
 
 		List<Window> windows = new ArrayList<>();
 		for (int i = 0; i < from.getAllValues().size(); i++) {
