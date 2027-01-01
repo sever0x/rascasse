@@ -10,6 +10,8 @@ import io.github.sever0x.rascasse.data.storage.manifest.StreamType;
 import io.github.sever0x.rascasse.data.storage.serialization.TelemetrySerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -21,6 +23,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -219,15 +222,20 @@ class ApiDataLoaderSeasonTest {
 		order.verify(apiRetriever).fetch(StreamType.DRIVERS, 11400L);
 	}
 
-	@Test
-	void raceWithoutResultStaysIncompleteAndIsRetried() {
+	@ParameterizedTest
+	@ValueSource(strings = {"Race", "Sprint", "Qualifying", "Sprint Qualifying"})
+	void sessionWithoutResultStaysIncompleteAndIsRetried(String name) {
+		String path = "year=2026/meeting=1308_bahrain/session=11731_" + name.toLowerCase(Locale.ROOT).replace(' ', '_');
 		meetings(meeting(BAHRAIN, "Bahrain"));
-		sessions(BAHRAIN, session(11731L, "Race", FRIDAY));
+		sessions(BAHRAIN, session(11731L, name, FRIDAY));
+		JsonNode standing = objectMapper.createObjectNode().put("position_current", 1);
+		doReturn(List.of(standing)).when(apiRetriever).fetch(StreamType.CHAMPIONSHIP_DRIVERS, 11731L);
+		doReturn(List.of(standing)).when(apiRetriever).fetch(StreamType.CHAMPIONSHIP_TEAMS, 11731L);
 		doReturn(List.of()).when(apiRetriever).fetch(StreamType.SESSION_RESULT, 11731L);
 
 		load(AFTER_THE_WEEKEND);
 
-		SessionManifest manifest = manifest("year=2026/meeting=1308_bahrain/session=11731_race");
+		SessionManifest manifest = manifest(path);
 		assertThat(manifest.ingest().complete()).isFalse();
 		assertThat(manifest.streams()).extracting(SessionManifest.StreamEntry::name)
 				.contains("drivers", "location").doesNotContain("session_result");
@@ -240,8 +248,42 @@ class ApiDataLoaderSeasonTest {
 
 		verify(apiRetriever).fetch(any(), anyLong());
 		verify(apiRetriever, never()).fetchWindow(any(), anyLong(), any(), any());
-		assertThat(manifest("year=2026/meeting=1308_bahrain/session=11731_race").ingest().complete()).isTrue();
+		assertThat(manifest(path).ingest().complete()).isTrue();
 		assertThat(exists(BAHRAIN_LOCK)).isTrue();
+	}
+
+	/** The standings follow from the result, so an empty answer before it must not be kept as the last word. */
+	@Test
+	void standingsThatCameEmptyBeforeTheResultAreRequestedAgain() {
+		meetings(meeting(BAHRAIN, "Bahrain"));
+		sessions(BAHRAIN, session(11731L, "Race", FRIDAY));
+		doReturn(List.of()).when(apiRetriever).fetch(StreamType.SESSION_RESULT, 11731L);
+		load(AFTER_THE_WEEKEND);
+
+		JsonNode first = objectMapper.createObjectNode().put("position", 1);
+		for (StreamType type : List.of(StreamType.SESSION_RESULT, StreamType.CHAMPIONSHIP_DRIVERS, StreamType.CHAMPIONSHIP_TEAMS)) {
+			doReturn(List.of(first)).when(apiRetriever).fetch(type, 11731L);
+		}
+		load(AFTER_THE_WEEKEND);
+
+		assertThat(manifest("year=2026/meeting=1308_bahrain/session=11731_race").streams())
+				.filteredOn(entry -> List.of("championship_drivers", "championship_teams").contains(entry.name()))
+				.hasSize(2).allSatisfy(entry -> assertThat(entry.records()).isEqualTo(1));
+	}
+
+	@Test
+	void aSessionWithNoNameIsSkippedAndOneWithNoEndKeepsTheMeetingUnlocked() {
+		Session endless = session(11731L, "Race", FRIDAY);
+		meetings(meeting(BAHRAIN, "Bahrain"));
+		sessions(BAHRAIN, session(11725L, null, FRIDAY), new Session(endless.sessionKey(), endless.sessionType(),
+				endless.sessionName(), endless.dateStart(), null, endless.meetingKey(), endless.circuitKey(),
+				endless.circuitShortName(), endless.countryKey(), endless.countryCode(), endless.countryName(),
+				endless.location(), endless.gmtOffset(), endless.year(), false));
+
+		load(AFTER_THE_WEEKEND);
+
+		verify(apiRetriever, never()).fetch(any(), anyLong());
+		assertThat(exists(BAHRAIN_LOCK)).isFalse();
 	}
 
 	@Test

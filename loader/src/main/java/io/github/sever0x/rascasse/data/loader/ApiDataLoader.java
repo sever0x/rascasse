@@ -193,7 +193,8 @@ public class ApiDataLoader {
 		List<Session> selected = selectSessions(sessions);
 		LOG.info("Meeting meetingKey={} '{}' - {} session(s)", meeting.meetingKey(), meeting.meetingName(), selected.size());
 		int failed = 0;
-		// Sessions still to come. They have not failed, but the lock would hide them from every later run.
+		// Not over yet, or still without a result. They have not failed, but the lock would hide them from
+		// every later run.
 		int pending = 0;
 		for (Session session : selected) {
 			if (!isSettled(session)) {
@@ -216,7 +217,7 @@ public class ApiDataLoader {
 			writeLock(storageKeyBuilder.meetingLockKey(meetingCoords(meeting)));
 			LOG.info("Meeting meetingKey={} '{}' complete - locked", meeting.meetingKey(), meeting.meetingName());
 		} else {
-			LOG.info("Meeting meetingKey={} '{}' left unlocked: {} session(s) failed, {} not finished yet",
+			LOG.info("Meeting meetingKey={} '{}' left unlocked: {} session(s) failed, {} not ready to archive",
 					meeting.meetingKey(), meeting.meetingName(), failed, pending);
 		}
 		return failed;
@@ -231,7 +232,7 @@ public class ApiDataLoader {
 		for (Session session : sessions) {
 			if (Boolean.TRUE.equals(session.isCancelled())) {
 				logSkipped(session, "cancelled");
-			} else if (!ingestionProperties.getSessionNames().contains(session.sessionName())) {
+			} else if (session.sessionName() == null || !ingestionProperties.getSessionNames().contains(session.sessionName())) {
 				logSkipped(session, "not in session-names");
 			} else {
 				selected.add(session);
@@ -313,7 +314,8 @@ public class ApiDataLoader {
 		LOG.info("  fetching {}...", type.id());
 		List<JsonNode> records = sortByEventTime(apiRetriever.fetch(type, session.sessionKey()), type);
 		String file = storageKeyBuilder.simpleFile(type.id());
-		if (records.isEmpty() && type == StreamType.SESSION_RESULT && SESSIONS_WITH_A_RESULT.contains(session.sessionName())) {
+		if (records.isEmpty() && isStillToCome(session, type, streams)) {
+			LOG.info("  {}: no data yet, the next run asks again", type.id());
 			return;
 		}
 		if (records.isEmpty()) {
@@ -328,6 +330,19 @@ public class ApiDataLoader {
 		blobStore.putObject(ingestionProperties.getBucket(), storageKeyBuilder.resolve(coords(meeting, session), file), new ByteArrayInputStream(bytes), bytes.length);
 		recordStream(meeting, session, simpleEntry(type, records.size(), bytes.length, file), streams, timeRange);
 		LOG.info("  {}: {} records, {}", type.id(), records.size(), formatSize(bytes.length));
+	}
+
+	/**
+	 * Tells whether an empty answer means "not yet" and not "never". It does for the result of a session
+	 * that always gets one, and for the standings after a race or a sprint while that result is missing.
+	 */
+	private static boolean isStillToCome(Session session, StreamType type, Map<String, StreamEntry> streams) {
+		return switch (type) {
+			case SESSION_RESULT -> SESSIONS_WITH_A_RESULT.contains(session.sessionName());
+			case CHAMPIONSHIP_DRIVERS, CHAMPIONSHIP_TEAMS -> !streams.containsKey(StreamType.SESSION_RESULT.id())
+					&& ("Race".equals(session.sessionName()) || "Sprint".equals(session.sessionName()));
+			default -> false;
+		};
 	}
 
 	/**
