@@ -15,6 +15,7 @@ import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.InputStream;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -72,17 +73,18 @@ class ApiDataLoaderPartBoundariesTest {
 		Session session = new Session(SESSION_KEY, "Race", "Race", SESSION_START, SESSION_END, MEETING_KEY,
 				22L, "Monte Carlo", 114L, "MON", "Monaco", "Monte Carlo", "02:00:00", 2023, false);
 
-		when(apiRetriever.getMeetingByKey(MEETING_KEY)).thenReturn(List.of(meeting));
-		when(apiRetriever.getSessionsByMeeting(MEETING_KEY)).thenReturn(List.of(session));
+		when(apiRetriever.getMeetings(2023)).thenReturn(List.of(meeting));
+		when(apiRetriever.getSessionsByMeeting(2023, MEETING_KEY)).thenReturn(List.of(session));
 
 		IngestionProperties properties = new IngestionProperties();
 		properties.setBucket(BUCKET);
-		properties.setMeetingKey(MEETING_KEY);
+		properties.setYear(2023);
+		properties.setMeetingKeys(List.of(MEETING_KEY));
 		properties.setPartDurationMinutes(PART_MINUTES);
 		properties.setWindowDurationMinutes(WINDOW_MINUTES);
 
 		new ApiDataLoader(apiRetriever, blobStore, new TelemetrySerializer(objectMapper), storageKeyBuilder,
-				objectMapper, properties, new SessionIndexWriter(blobStore, storageKeyBuilder, objectMapper))
+				objectMapper, properties, new SessionIndexWriter(blobStore, storageKeyBuilder, objectMapper), Clock.systemUTC())
 				.load();
 	}
 

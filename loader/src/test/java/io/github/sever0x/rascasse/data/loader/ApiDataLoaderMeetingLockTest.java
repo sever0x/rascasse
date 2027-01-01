@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.InputStream;
+import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
 
@@ -61,19 +62,23 @@ class ApiDataLoaderMeetingLockTest {
 				114, "MON", "Monaco", null, 22, "Monte Carlo", "street", null, null,
 				"02:00:00", START.toString(), START.plusHours(2).toString(), 2023, false);
 
-		when(apiRetriever.getMeetingByKey(MEETING_KEY)).thenReturn(List.of(meeting));
-		when(apiRetriever.getSessionsByMeeting(MEETING_KEY)).thenReturn(List.of(
+		when(apiRetriever.getMeetings(2023)).thenReturn(List.of(meeting));
+		when(apiRetriever.getSessionsByMeeting(2023, MEETING_KEY)).thenReturn(List.of(
 				session(GOOD_SESSION, "Practice 1"),
 				session(BAD_SESSION, "Race")));
+		// A race without a result is not finished.
+		doReturn(List.of(objectMapper.createObjectNode().put("position", 1)))
+				.when(apiRetriever).fetch(StreamType.SESSION_RESULT, BAD_SESSION);
 
 		IngestionProperties properties = new IngestionProperties();
 		properties.setBucket(BUCKET);
-		properties.setMeetingKey(MEETING_KEY);
+		properties.setYear(2023);
+		properties.setMeetingKeys(List.of(MEETING_KEY));
 		properties.setPartDurationMinutes(10);
 		properties.setWindowDurationMinutes(2);
 
 		loader = new ApiDataLoader(apiRetriever, blobStore, new TelemetrySerializer(objectMapper), storageKeyBuilder,
-				objectMapper, properties, new SessionIndexWriter(blobStore, storageKeyBuilder, objectMapper));
+				objectMapper, properties, new SessionIndexWriter(blobStore, storageKeyBuilder, objectMapper), Clock.systemUTC());
 	}
 
 	@Test
@@ -110,7 +115,7 @@ class ApiDataLoaderMeetingLockTest {
 		doReturn(List.of()).when(apiRetriever).fetch(StreamType.DRIVERS, BAD_SESSION);
 		loader.load();
 
-		verify(apiRetriever, times(2)).getSessionsByMeeting(MEETING_KEY);
+		verify(apiRetriever, times(2)).getSessionsByMeeting(2023, MEETING_KEY);
 		verify(apiRetriever, times(2)).fetch(StreamType.DRIVERS, BAD_SESSION);
 		assertThat(blobStore.exists(BUCKET, MEETING_LOCK_KEY))
 				.as("meeting .lock after the rerun completed the meeting")
@@ -131,15 +136,15 @@ class ApiDataLoaderMeetingLockTest {
 		loader.load();
 		loader.load();
 
-		verify(apiRetriever, times(1)).getSessionsByMeeting(MEETING_KEY);
+		verify(apiRetriever, times(1)).getSessionsByMeeting(2023, MEETING_KEY);
 	}
 
-	/** In single-meeting mode the rest of the year is still missing, so the bucket root stays unlocked. */
+	/** A run over listed meetings leaves the rest of the year missing, so the year stays unlocked. */
 	@Test
-	void aSingleMeetingRunNeverLocksTheBucket() {
+	void aRunOverListedMeetingsNeverLocksTheYear() {
 		loader.load();
 
-		assertThat(blobStore.exists(BUCKET, storageKeyBuilder.bucketLockKey())).isFalse();
+		assertThat(blobStore.exists(BUCKET, storageKeyBuilder.yearLockKey(2023))).isFalse();
 	}
 
 	/** The index is rebuilt from the manifests on disk, so a session that wrote none stays out of it. */

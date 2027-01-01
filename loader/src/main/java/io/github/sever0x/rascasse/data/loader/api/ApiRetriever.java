@@ -25,7 +25,7 @@ public class ApiRetriever {
 
 	private static final String SESSION_KEY_PARAM = "session_key=";
 	private static final String MEETING_KEY_PARAM = "meeting_key=";
-	private static final String YEAR_PARAM = "year=2023";
+	private static final String YEAR_PARAM = "year=";
 
 	private final RateLimitedApiClient apiClient;
 
@@ -33,18 +33,13 @@ public class ApiRetriever {
 		this.apiClient = apiClient;
 	}
 
-	public List<Meeting> getMeetings() {
-		return get(BASE_URL + "/meetings?" + YEAR_PARAM, new ParameterizedTypeReference<>() {
+	public List<Meeting> getMeetings(int year) {
+		return get(BASE_URL + "/meetings?" + YEAR_PARAM + year, new ParameterizedTypeReference<>() {
 		});
 	}
 
-	public List<Meeting> getMeetingByKey(Long meetingKey) {
-		return get(BASE_URL + "/meetings?" + YEAR_PARAM + "&" + MEETING_KEY_PARAM + meetingKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<Session> getSessionsByMeeting(Long meetingKey) {
-		return get(BASE_URL + "/sessions?" + YEAR_PARAM + "&" + MEETING_KEY_PARAM + meetingKey, new ParameterizedTypeReference<>() {
+	public List<Session> getSessionsByMeeting(int year, long meetingKey) {
+		return get(BASE_URL + "/sessions?" + YEAR_PARAM + year + "&" + MEETING_KEY_PARAM + meetingKey, new ParameterizedTypeReference<>() {
 		});
 	}
 

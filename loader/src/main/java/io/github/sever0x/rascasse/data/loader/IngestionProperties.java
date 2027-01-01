@@ -2,8 +2,14 @@ package io.github.sever0x.rascasse.data.loader;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
+
+import java.time.Duration;
+import java.util.List;
 
 @Validated
 @ConfigurationProperties(prefix = "ingestion")
@@ -21,11 +27,33 @@ public class IngestionProperties {
 	@Min(1)
 	private int partDurationMinutes;
 
+	// No default on purpose: a silent one would download hours of the wrong season.
+	@NotNull
+	private Integer year;
+
 	/**
-	 * When set, only the meeting (Grand Prix weekend) with this key is ingested instead of the
-	 * whole year. Null/absent means ingest every meeting. See {@code /meetings} for valid keys.
+	 * The meetings (Grand Prix weekends) of the year to ingest. Empty means every meeting. A key the year
+	 * does not have stops the run. See {@code /meetings?year=} for valid keys.
 	 */
-	private Long meetingKey;
+	@NotNull
+	private List<Long> meetingKeys = List.of();
+
+	/**
+	 * The sessions of a meeting to ingest, by {@code session_name}. The testing days ({@code Day 1} to
+	 * {@code Day 3}) are left out by default. A meeting is locked once every session named here is in the
+	 * archive, so a longer list later does not reach a meeting that a shorter one has locked.
+	 */
+	@NotEmpty
+	private List<String> sessionNames = List.of("Practice 1", "Practice 2", "Practice 3", "Sprint Qualifying",
+			"Sprint", "Qualifying", "Race");
+
+	/**
+	 * How long after its end a session is left alone. OpenF1 fills in results and penalties after the
+	 * finish, and a session once archived as complete is never fetched again.
+	 */
+	@NotNull
+	@DurationMin
+	private Duration settleTime = Duration.ofHours(6);
 
 	public String getBucket() {
 		return bucket;
@@ -35,12 +63,36 @@ public class IngestionProperties {
 		this.bucket = bucket;
 	}
 
-	public Long getMeetingKey() {
-		return meetingKey;
+	public Integer getYear() {
+		return year;
 	}
 
-	public void setMeetingKey(Long meetingKey) {
-		this.meetingKey = meetingKey;
+	public void setYear(Integer year) {
+		this.year = year;
+	}
+
+	public List<Long> getMeetingKeys() {
+		return meetingKeys;
+	}
+
+	public void setMeetingKeys(List<Long> meetingKeys) {
+		this.meetingKeys = meetingKeys;
+	}
+
+	public List<String> getSessionNames() {
+		return sessionNames;
+	}
+
+	public void setSessionNames(List<String> sessionNames) {
+		this.sessionNames = sessionNames;
+	}
+
+	public Duration getSettleTime() {
+		return settleTime;
+	}
+
+	public void setSettleTime(Duration settleTime) {
+		this.settleTime = settleTime;
 	}
 
 	public int getWindowDurationMinutes() {

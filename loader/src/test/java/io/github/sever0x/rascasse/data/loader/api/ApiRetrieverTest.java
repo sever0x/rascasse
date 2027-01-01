@@ -88,6 +88,18 @@ class ApiRetrieverTest {
 	}
 
 	@Test
+	void meetingsAndSessionsCarryTheConfiguredYear() {
+		server.expect(requestTo("https://api.openf1.org/v1/meetings?year=2026"))
+				.andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+		server.expect(requestTo("https://api.openf1.org/v1/sessions?year=2026&meeting_key=1308"))
+				.andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+		assertThat(retriever.getMeetings(2026)).isEmpty();
+		assertThat(retriever.getSessionsByMeeting(2026, 1308L)).isEmpty();
+		server.verify();
+	}
+
+	@Test
 	void fetchBuildsThePathFromTheStreamId() {
 		server.expect(requestTo("https://api.openf1.org/v1/race_control?session_key=9094"))
 				.andExpect(method(HttpMethod.GET))
