@@ -5,6 +5,7 @@ import io.github.sever0x.rascasse.data.loader.api.model.Meeting;
 import io.github.sever0x.rascasse.data.loader.api.model.Session;
 import io.github.sever0x.rascasse.data.storage.StorageKeyBuilder;
 import io.github.sever0x.rascasse.data.storage.index.SessionIndex;
+import io.github.sever0x.rascasse.data.storage.manifest.StreamType;
 import io.github.sever0x.rascasse.data.storage.serialization.TelemetrySerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -106,11 +107,11 @@ class ApiDataLoaderMeetingLockTest {
 		loader.load();
 
 		// Second run, same archive, the endpoint now answers.
-		doReturn(List.of()).when(apiRetriever).getDriversBySession(BAD_SESSION);
+		doReturn(List.of()).when(apiRetriever).fetch(StreamType.DRIVERS, BAD_SESSION);
 		loader.load();
 
 		verify(apiRetriever, times(2)).getSessionsByMeeting(MEETING_KEY);
-		verify(apiRetriever, times(2)).getDriversBySession(BAD_SESSION);
+		verify(apiRetriever, times(2)).fetch(StreamType.DRIVERS, BAD_SESSION);
 		assertThat(blobStore.exists(BUCKET, MEETING_LOCK_KEY))
 				.as("meeting .lock after the rerun completed the meeting")
 				.isTrue();
@@ -162,7 +163,7 @@ class ApiDataLoaderMeetingLockTest {
 	}
 
 	private void failOn(long sessionKey) {
-		doThrow(new IllegalStateException("OpenF1 unreachable")).when(apiRetriever).getDriversBySession(sessionKey);
+		doThrow(new IllegalStateException("OpenF1 unreachable")).when(apiRetriever).fetch(StreamType.DRIVERS, sessionKey);
 	}
 
 	private static Session session(long sessionKey, String name) {

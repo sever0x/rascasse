@@ -18,6 +18,7 @@ import io.github.sever0x.rascasse.data.storage.serialization.TelemetrySerializer
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayInputStream;
@@ -26,13 +27,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.BiFunction;
-import java.util.function.Supplier;
 
 @Component
 public class ApiDataLoader {
@@ -40,6 +40,30 @@ public class ApiDataLoader {
 	private final Logger LOG = LoggerFactory.getLogger(ApiDataLoader.class);
 
 	private static final String SOURCE = "api.openf1.org/v1";
+
+	/**
+	 * The streams fetched with one request each, in ingestion order. The manifest lists its
+	 * entries in this order too.
+	 * The {@code championship_*_before} streams are absent because no endpoint serves them.
+	 */
+	private static final List<StreamType> SIMPLE_STREAMS = List.of(
+			StreamType.DRIVERS,
+			StreamType.WEATHER,
+			StreamType.STINTS,
+			StreamType.RACE_CONTROL,
+			StreamType.POSITION,
+			StreamType.INTERVALS,
+			StreamType.LAPS,
+			StreamType.PIT,
+			StreamType.STARTING_GRID,
+			StreamType.SESSION_RESULT,
+			StreamType.TEAM_RADIO,
+			StreamType.OVERTAKES,
+			StreamType.CHAMPIONSHIP_DRIVERS,
+			StreamType.CHAMPIONSHIP_TEAMS);
+
+	/** The heavy streams, fetched window by window after all the others. */
+	private static final List<StreamType> CHUNKED_STREAMS = List.of(StreamType.CAR_DATA, StreamType.LOCATION);
 
 	private final ApiRetriever apiRetriever;
 
@@ -162,26 +186,12 @@ public class ApiDataLoader {
 		String verb = streams.isEmpty() ? "ingesting" : "resuming (" + streams.size() + " streams done)";
 		LOG.info("Session sessionKey={} '{}' ({}) - {}...", session.sessionKey(), session.sessionName(), session.sessionType(), verb);
 
-		Long sk = session.sessionKey();
-		ingestSimple(meeting, session, StreamType.DRIVERS, () -> apiRetriever.getDriversBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.WEATHER, () -> apiRetriever.getWeatherBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.STINTS, () -> apiRetriever.getStintsBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.RACE_CONTROL, () -> apiRetriever.getRaceControlMessagesBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.POSITION, () -> apiRetriever.getPositionHistoryBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.INTERVALS, () -> apiRetriever.getIntervalHistoryBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.LAPS, () -> apiRetriever.getLapsBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.PIT, () -> apiRetriever.getPitStopsBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.STARTING_GRID, () -> apiRetriever.getStartingGridBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.SESSION_RESULT, () -> apiRetriever.getSessionResultBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.TEAM_RADIO, () -> apiRetriever.getTeamRadioMessagesBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.OVERTAKES, () -> apiRetriever.getOvertakesBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.CHAMPIONSHIP_DRIVERS, () -> apiRetriever.getChampionshipDriverStandingsBySession(sk), streams, timeRange);
-		ingestSimple(meeting, session, StreamType.CHAMPIONSHIP_TEAMS, () -> apiRetriever.getChampionshipTeamStandingsBySession(sk), streams, timeRange);
-
-		ingestChunked(meeting, session, StreamType.CAR_DATA,
-				(from, to) -> apiRetriever.getCarDataBySessionWindow(sk, from, to), streams, timeRange);
-		ingestChunked(meeting, session, StreamType.LOCATION,
-				(from, to) -> apiRetriever.getLocationBySessionWindow(sk, from, to), streams, timeRange);
+		for (StreamType type : SIMPLE_STREAMS) {
+			ingestSimple(meeting, session, type, streams, timeRange);
+		}
+		for (StreamType type : CHUNKED_STREAMS) {
+			ingestChunked(meeting, session, type, streams, timeRange);
+		}
 
 		writeManifest(meeting, session, streams, timeRange, true);
 
@@ -190,7 +200,7 @@ public class ApiDataLoader {
 		LOG.info("Session sessionKey={} done: {} streams, {} records, {}", session.sessionKey(), streams.size(), totalRecords, formatSize(totalBytes));
 	}
 
-	private void ingestSimple(Meeting meeting, Session session, StreamType type, Supplier<List<?>> fetcher,
+	private void ingestSimple(Meeting meeting, Session session, StreamType type,
 	                          Map<String, StreamEntry> streams, TimeRangeTracker timeRange) {
 		if (streams.containsKey(type.id())) {
 			LOG.info("  {}: skipped, already ingested", type.id());
@@ -198,7 +208,7 @@ public class ApiDataLoader {
 		}
 
 		LOG.info("  fetching {}...", type.id());
-		List<?> records = fetcher.get();
+		List<JsonNode> records = sortByEventTime(apiRetriever.fetch(type, session.sessionKey()), type);
 		String file = storageKeyBuilder.simpleFile(type.id());
 		if (records.isEmpty()) {
 			// Checkpoint the empty result too (no blob written): otherwise every resume
@@ -221,9 +231,8 @@ public class ApiDataLoader {
 	 * what makes resuming possible: a part already listed in the manifest is skipped wholesale, along
 	 * with its API calls.
 	 */
-	private <T> void ingestChunked(Meeting meeting, Session session, StreamType type,
-	                               BiFunction<OffsetDateTime, OffsetDateTime, List<T>> fetcher,
-	                               Map<String, StreamEntry> streams, TimeRangeTracker timeRange) {
+	private void ingestChunked(Meeting meeting, Session session, StreamType type,
+	                           Map<String, StreamEntry> streams, TimeRangeTracker timeRange) {
 		StreamEntry existing = streams.get(type.id());
 		List<Chunk> chunks = existing != null && existing.chunks() != null ? new ArrayList<>(existing.chunks()) : new ArrayList<>();
 		Set<String> doneChunkFiles = new HashSet<>();
@@ -246,17 +255,19 @@ public class ApiDataLoader {
 				continue;
 			}
 
-			var records = new ArrayList<T>();
+			var fetched = new ArrayList<JsonNode>();
 			var windowStart = partStart;
 			while (windowStart.isBefore(partEnd)) {
 				var windowEnd = windowStart.plusMinutes(ingestionProperties.getWindowDurationMinutes());
 				if (windowEnd.isAfter(partEnd)) {
 					windowEnd = partEnd;
 				}
-				records.addAll(fetcher.apply(windowStart, windowEnd));
+				fetched.addAll(apiRetriever.fetchWindow(type, session.sessionKey(), windowStart, windowEnd));
 				windowStart = windowEnd;
 			}
 
+			// Parts cover windows that do not overlap, so sorting inside each part sorts the stream.
+			List<JsonNode> records = sortByEventTime(fetched, type);
 			updateTimeRange(records, type, timeRange);
 			byte[] bytes = telemetrySerializer.toJsonlGzip(records);
 			blobStore.putObject(ingestionProperties.getBucket(), storageKeyBuilder.resolve(coords(meeting, session), file), new ByteArrayInputStream(bytes), bytes.length);
@@ -297,25 +308,45 @@ public class ApiDataLoader {
 		writeManifest(meeting, session, streams, timeRange, false);
 	}
 
+	/**
+	 * Puts the records of a stream in event-time order, which is what replay's merge relies on. The API
+	 * does not guarantee it: in 2026 {@code race_control} sends a record stamped to the second after a
+	 * later one of the same second.
+	 *
+	 * <p>The sort is stable. Records without a time go first, because replay places them at the session
+	 * start. A stream without a timestamp field keeps the order of the API.
+	 */
+	private static List<JsonNode> sortByEventTime(List<JsonNode> records, StreamType type) {
+		String field = type.timestampField();
+		if (field == null) {
+			return records;
+		}
+		// The time is parsed once per record, not once per comparison: a car_data part holds ~45 000.
+		return records.stream()
+				.map(record -> new TimedRecord(readTimestamp(record, field), record))
+				.sorted(Comparator.comparing(TimedRecord::time, Comparator.nullsFirst(Comparator.naturalOrder())))
+				.map(TimedRecord::record)
+				.toList();
+	}
+
 	/** Widens the session-level event-time bounds with the timestamps of a freshly fetched batch. */
-	private void updateTimeRange(List<?> records, StreamType type, TimeRangeTracker timeRange) {
+	private void updateTimeRange(List<JsonNode> records, StreamType type, TimeRangeTracker timeRange) {
 		if (type.timestampField() == null) {
 			return;
 		}
-		for (Object record : records) {
+		for (JsonNode record : records) {
 			timeRange.accept(readTimestamp(record, type.timestampField()));
 		}
 	}
 
-	/** Reads a timestamp field generically via a Map view, so it works for any record shape and Jackson version. */
-	private Instant readTimestamp(Object record, String field) {
-		Map<?, ?> map = objectMapper.convertValue(record, Map.class);
-		Object value = map.get(field);
-		if (value == null) {
+	/** Returns {@code null} when the record carries no time, or one that cannot be parsed. */
+	private static Instant readTimestamp(JsonNode record, String field) {
+		JsonNode value = record.get(field);
+		if (value == null || value.isNull()) {
 			return null;
 		}
 		try {
-			return OffsetDateTime.parse(value.toString()).toInstant();
+			return OffsetDateTime.parse(value.asString()).toInstant();
 		} catch (RuntimeException e) {
 			return null;
 		}
@@ -377,6 +408,8 @@ public class ApiDataLoader {
 	private static MeetingCoordinates meetingCoords(Meeting meeting) {
 		return new MeetingCoordinates(meeting.year(), meeting.meetingKey(), meeting.meetingName());
 	}
+
+	private record TimedRecord(Instant time, JsonNode record) {}
 
 	/** Accumulates the min/max event time seen across time-series streams; null timestamps are ignored. */
 	private static final class TimeRangeTracker {

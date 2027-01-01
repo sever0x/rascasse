@@ -1,26 +1,12 @@
 package io.github.sever0x.rascasse.data.loader.api;
 
-import io.github.sever0x.rascasse.data.loader.api.model.CarData;
-import io.github.sever0x.rascasse.data.loader.api.model.ChampionshipDriverStanding;
-import io.github.sever0x.rascasse.data.loader.api.model.ChampionshipTeamStanding;
-import io.github.sever0x.rascasse.data.loader.api.model.Driver;
-import io.github.sever0x.rascasse.data.loader.api.model.Interval;
-import io.github.sever0x.rascasse.data.loader.api.model.Lap;
-import io.github.sever0x.rascasse.data.loader.api.model.Location;
 import io.github.sever0x.rascasse.data.loader.api.model.Meeting;
-import io.github.sever0x.rascasse.data.loader.api.model.Overtake;
-import io.github.sever0x.rascasse.data.loader.api.model.Pit;
-import io.github.sever0x.rascasse.data.loader.api.model.Position;
-import io.github.sever0x.rascasse.data.loader.api.model.RaceControlMessage;
 import io.github.sever0x.rascasse.data.loader.api.model.Session;
-import io.github.sever0x.rascasse.data.loader.api.model.SessionResult;
-import io.github.sever0x.rascasse.data.loader.api.model.StartingGridPosition;
-import io.github.sever0x.rascasse.data.loader.api.model.Stint;
-import io.github.sever0x.rascasse.data.loader.api.model.TeamRadioMessage;
-import io.github.sever0x.rascasse.data.loader.api.model.Weather;
+import io.github.sever0x.rascasse.data.storage.manifest.StreamType;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
+import tools.jackson.databind.JsonNode;
 
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
@@ -62,93 +48,27 @@ public class ApiRetriever {
 		});
 	}
 
-	public List<Driver> getDriversBySession(Long sessionKey) {
-		return get(BASE_URL + "/drivers?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<Weather> getWeatherBySession(Long sessionKey) {
-		return get(BASE_URL + "/weather?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<Stint> getStintsBySession(Long sessionKey) {
-		return get(BASE_URL + "/stints?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<RaceControlMessage> getRaceControlMessagesBySession(Long sessionKey) {
-		return get(BASE_URL + "/race_control?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<Position> getPositionHistoryBySession(Long sessionKey) {
-		return get(BASE_URL + "/position?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<Interval> getIntervalHistoryBySession(Long sessionKey) {
-		return get(BASE_URL + "/intervals?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<Lap> getLapsBySession(Long sessionKey) {
-		return get(BASE_URL + "/laps?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<Pit> getPitStopsBySession(Long sessionKey) {
-		return get(BASE_URL + "/pit?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<StartingGridPosition> getStartingGridBySession(Long sessionKey) {
-		return get(BASE_URL + "/starting_grid?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<SessionResult> getSessionResultBySession(Long sessionKey) {
-		return get(BASE_URL + "/session_result?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<TeamRadioMessage> getTeamRadioMessagesBySession(Long sessionKey) {
-		return get(BASE_URL + "/team_radio?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<Overtake> getOvertakesBySession(Long sessionKey) {
-		return get(BASE_URL + "/overtakes?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<ChampionshipDriverStanding> getChampionshipDriverStandingsBySession(Long sessionKey) {
-		return get(BASE_URL + "/championship_drivers?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
-		});
-	}
-
-	public List<ChampionshipTeamStanding> getChampionshipTeamStandingsBySession(Long sessionKey) {
-		return get(BASE_URL + "/championship_teams?" + SESSION_KEY_PARAM + sessionKey, new ParameterizedTypeReference<>() {
+	/**
+	 * Fetches every record of one stream of a session, as the API sent it: no model in between, so a
+	 * new field or a changed type reaches the archive unaltered.
+	 */
+	public List<JsonNode> fetch(StreamType type, long sessionKey) {
+		return get(streamUrl(type, sessionKey), new ParameterizedTypeReference<>() {
 		});
 	}
 
 	/**
-	 * Fetches one [from, to) time slice of car telemetry (~3.7 Hz) for every car in the session.
+	 * Fetches one [from, to) time slice of a high-frequency stream (~3.7 Hz) for every car in the session.
 	 * Callers must page through the full session by repeatedly narrowing the window
 	 * (e.g. minute by minute) - a single unbounded request would return millions of rows.
 	 */
-	public List<CarData> getCarDataBySessionWindow(Long sessionKey, OffsetDateTime from, OffsetDateTime to) {
-		return get(BASE_URL + "/car_data?" + SESSION_KEY_PARAM + sessionKey + dateWindow(from, to), new ParameterizedTypeReference<>() {
+	public List<JsonNode> fetchWindow(StreamType type, long sessionKey, OffsetDateTime from, OffsetDateTime to) {
+		return get(streamUrl(type, sessionKey) + dateWindow(from, to), new ParameterizedTypeReference<>() {
 		});
 	}
 
-	/**
-	 * Fetches one [from, to) time slice of car location data (~3.7 Hz) for every car in the session.
-	 * See {@link #getCarDataBySessionWindow} for why this is windowed rather than a single bulk call.
-	 */
-	public List<Location> getLocationBySessionWindow(Long sessionKey, OffsetDateTime from, OffsetDateTime to) {
-		return get(BASE_URL + "/location?" + SESSION_KEY_PARAM + sessionKey + dateWindow(from, to), new ParameterizedTypeReference<>() {
-		});
+	private String streamUrl(StreamType type, long sessionKey) {
+		return BASE_URL + "/" + type.id() + "?" + SESSION_KEY_PARAM + sessionKey;
 	}
 
 	private String dateWindow(OffsetDateTime from, OffsetDateTime to) {
