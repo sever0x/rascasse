@@ -42,7 +42,8 @@ public class ApiDataLoader {
 	private static final String SOURCE = "api.openf1.org/v1";
 
 	/**
-	 * The streams fetched with one request each, in ingestion order: the roster first, the results last.
+	 * The streams fetched with one request each, in ingestion order. The manifest lists its
+	 * entries in this order too.
 	 * The {@code championship_*_before} streams are absent because no endpoint serves them.
 	 */
 	private static final List<StreamType> SIMPLE_STREAMS = List.of(

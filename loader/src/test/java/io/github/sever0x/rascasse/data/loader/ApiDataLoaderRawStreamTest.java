@@ -2,6 +2,7 @@ package io.github.sever0x.rascasse.data.loader;
 
 import io.github.sever0x.rascasse.data.loader.api.StubbedApi;
 import io.github.sever0x.rascasse.data.storage.StorageKeyBuilder;
+import io.github.sever0x.rascasse.data.storage.manifest.SessionManifest;
 import io.github.sever0x.rascasse.data.storage.serialization.TelemetrySerializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -79,6 +80,32 @@ class ApiDataLoaderRawStreamTest {
 		load();
 
 		assertThat(archived("race_control.jsonl.gz")).containsExactly(green, started);
+	}
+
+	/** As text the two times sort the other way round. */
+	@Test
+	void timesAreComparedAsInstantsNotAsText() {
+		String later = "{\"date\":\"2023-05-28T13:30:00+00:00\",\"message\":\"later\"}";
+		String earlier = "{\"date\":\"2023-05-28T15:00:00+02:00\",\"message\":\"earlier\"}";
+		answer("race_control", later, earlier);
+
+		load();
+
+		assertThat(archived("race_control.jsonl.gz")).containsExactly(earlier, later);
+	}
+
+	/** A stream missing here is never requested, and the session still reads as complete. */
+	@Test
+	void theManifestListsEveryStreamTheApiServesInIngestionOrder() {
+		load();
+
+		SessionManifest manifest = objectMapper.readValue(
+				blobStore.getObject(BUCKET, SESSION_PREFIX + "_manifest.json"), SessionManifest.class);
+		assertThat(manifest.ingest().complete()).isTrue();
+		assertThat(manifest.streams()).extracting(SessionManifest.StreamEntry::name).containsExactly(
+				"drivers", "weather", "stints", "race_control", "position", "intervals", "laps", "pit",
+				"starting_grid", "session_result", "team_radio", "overtakes", "championship_drivers",
+				"championship_teams", "car_data", "location");
 	}
 
 	@Test

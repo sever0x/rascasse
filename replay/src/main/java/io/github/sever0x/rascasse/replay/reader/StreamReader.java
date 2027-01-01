@@ -119,17 +119,14 @@ public class StreamReader implements MergeSource {
 	}
 
 	/**
-	 * Guards the k-way merge's precondition. That the archive is sorted by event time is an empirical
-	 * property of OpenF1 (verified per endpoint, plus chunks appended in window order), not a
-	 * documented guarantee - and a record that goes backwards corrupts the merge output silently.
-	 * Report it once per stream with the offending pair, and total at close, rather than crashing a
-	 * running broadcast over a single row.
+	 * Guards the k-way merge's precondition. The loader sorts each stream by event time before
+	 * it writes it, but an older archive holds the records in the order OpenF1 sent them, and a record
+	 * that goes backwards corrupts the merge output silently. Report it once per stream with the
+	 * offending pair, and total at close, rather than crashing a running broadcast over a single row.
 	 *
 	 * <p>Only records that carry their own timestamp are compared. The session-start fallback is by
-	 * construction earlier than everything else in the stream, so counting it would make every stream
-	 * with a mid-file null trip the guard - {@code laps} comes back grouped by driver, and each driver's
-	 * out-lap has a null {@code date_start}, so the warning would fire on every replay and say nothing
-	 * about the archive.
+	 * construction earlier than everything else in the stream, so a null in the middle of an older file
+	 * would trip the guard and say nothing about the order of the real times.
 	 */
 	private void checkSorted(Instant eventTime) {
 		if (previousEventTime != null && eventTime.isBefore(previousEventTime)) {
