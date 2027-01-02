@@ -312,11 +312,10 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   before then had no stop (Sepang 2026). Two stints of one driver with the same `lap_start` still give one
   `PIT_STOP` too many (cars 11 and 81 there). Read `stintFirstLap`, never `lap_start`, downstream.
 - `stintPitStop` is `false` when neither `lap_start` nor the lap after it is an out-lap, or when the
-  out-lap after `lap_start` belongs to the next stint. In the first case OpenF1
-  split a stint where no car went through the pit lane (the suspended starts of Spa 2025 and the Miami
-  sprint 2025), and `FeedMapper` writes no `PIT_STOP` for it. A red flag is not this case: OpenF1 flags
-  the laps out of the pit lane after it as out-laps. `null` (no laps on record, or an older record)
-  still gives a `PIT_STOP`.
+  out-lap after `lap_start` belongs to the next stint. `FeedMapper` writes no `PIT_STOP` in either case. In
+  the first case OpenF1 split a stint where no car went through the pit lane (the suspended starts of Spa
+  2025 and the Miami sprint 2025). A red flag is not this case: OpenF1 flags the laps out of the pit lane
+  after it as out-laps. `null` (no laps on record, or an older record) still gives a `PIT_STOP`.
 - `replay.telemetry` (`boolean`, default `false`) keeps `car_data` and `location` out of the merge.
   A run keeps the value it started with. Kafka keeps the two topics for `replay.telemetry-retention`
   (`6h`) only; `spring.kafka.admin.modify-topic-configs=true` applies it to topics that already exist,
