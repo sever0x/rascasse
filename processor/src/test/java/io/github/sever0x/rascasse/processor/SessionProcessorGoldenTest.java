@@ -44,6 +44,7 @@ class SessionProcessorGoldenTest {
 	private static List<Step> play(long sessionKey, Instant sessionStart) {
 		List<Step> steps = new ArrayList<>();
 		try (ProcessorDriver driver = new ProcessorDriver()) {
+			driver.pipe(session(sessionKey, sessionStart, 2023, sessionKey == 9090 ? "Qualifying" : "Race"));
 			for (RawEvent event : FixtureRace.events(sessionKey, RUN, sessionStart, SESSION_STREAMS)) {
 				driver.pipe(event);
 				steps.add(new Step(event, driver.states()));
@@ -147,6 +148,39 @@ class SessionProcessorGoldenTest {
 		assertThat(q2.knockoutFrom()).isEqualTo(11);
 		assertThat(q2.eliminatedFrom()).isEqualTo(16);
 		assertThat(stateAt(qualifying, Instant.parse("2023-05-27T14:06:51Z")).trackFlag()).isEqualTo(TrackFlag.RED);
+	}
+
+	/** Race control is read first here, as it can be on a broker: the two are different topics. */
+	@Test
+	void aSessionsRecordAfterTheStartOfThePartMovesTheVersionOnce() {
+		Instant start = Instant.parse("2023-05-27T14:00:00Z");
+		try (ProcessorDriver driver = new ProcessorDriver()) {
+			driver.pipe(partStarted(start));
+			SessionState byDefault = lastOf(driver.stateValues());
+			assertThat(byDefault.knockoutFrom()).as("the latest regulation").isEqualTo(17);
+
+			driver.pipe(session(9090, start, 2023, "Sprint Qualifying"));
+			driver.pipe(session(9090, start, 2023, "Sprint Qualifying"));
+
+			assertThat(driver.stateValues()).hasSize(2).allSatisfy(state -> {
+				assertThat(state.version()).isEqualTo(byDefault.version() + 1);
+				assertThat(state.partClock()).isEqualTo(new PartClock(720, 720, start));
+				assertThat(state.knockoutFrom()).isEqualTo(16);
+			});
+		}
+	}
+
+	@Test
+	void aSessionsRecordAloneWritesNothingAndOneWithoutAYearIsDropped() {
+		Instant start = Instant.parse("2023-05-27T14:00:00Z");
+		try (ProcessorDriver driver = new ProcessorDriver()) {
+			driver.pipe(RawEvent.of(9090, RUN, StreamType.SESSIONS, start, MAPPER.createObjectNode().put("session_name", "Qualifying")));
+			driver.pipe(session(9090, start, 2023, "Qualifying"));
+			assertThat(driver.stateValues()).isEmpty();
+
+			driver.pipe(partStarted(start));
+			assertThat(lastOf(driver.stateValues()).knockoutFrom()).isEqualTo(16);
+		}
 	}
 
 	@Test
@@ -273,6 +307,15 @@ class SessionProcessorGoldenTest {
 	private static String lapText(double seconds) {
 		long millis = Math.round(seconds * 1000);
 		return String.format("%d:%02d.%03d", millis / 60_000, millis / 1000 % 60, millis % 1000);
+	}
+
+	private static RawEvent session(long sessionKey, Instant start, int year, String name) {
+		return RawEvent.of(sessionKey, RUN, StreamType.SESSIONS, start, MAPPER.createObjectNode().put("year", year).put("session_name", name));
+	}
+
+	private static RawEvent partStarted(Instant at) {
+		return RawEvent.of(9090, RUN, StreamType.RACE_CONTROL, at, MAPPER.createObjectNode().put("category", "SessionStatus")
+				.put("message", "SESSION STARTED").put("qualifying_phase", 1));
 	}
 
 	private static RawEvent raceControl(Instant at, String flag, int sector) {

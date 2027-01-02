@@ -10,11 +10,13 @@ import io.github.sever0x.rascasse.event.Penalty;
 import io.github.sever0x.rascasse.event.SessionPhase;
 import io.github.sever0x.rascasse.event.SessionState;
 import io.github.sever0x.rascasse.event.TrackFlag;
+import io.github.sever0x.rascasse.processor.properties.ProcessorProperties;
 import io.github.sever0x.rascasse.processor.session.SessionFixtures.Fold;
 import io.github.sever0x.rascasse.processor.state.Payloads;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -33,6 +35,7 @@ import static org.assertj.core.api.Assertions.within;
 class SessionFactsTest {
 
 	private static final JsonMapper MAPPER = JsonMapper.builder().build();
+	private static final QualifyingRegulations REGULATIONS = new ProcessorProperties().getQualifying().toRegulations();
 	private static final Instant RUN = Instant.parse("2026-09-30T10:00:00Z");
 
 	private static SessionState state(SessionFacts facts) {
@@ -83,12 +86,12 @@ class SessionFactsTest {
 	void syntheticSafetyCarStaysUntilTheTrackIsClear() {
 		SessionFacts facts = SessionFacts.initial();
 		Instant at = Instant.parse("2023-05-28T13:30:00Z");
-		facts = facts.onControl(control("{\"category\":\"SafetyCar\",\"message\":\"SAFETY CAR DEPLOYED\"}"), at, QualifyingRules.REGULATION_2023);
+		facts = facts.onControl(control("{\"category\":\"SafetyCar\",\"message\":\"SAFETY CAR DEPLOYED\"}"), at, SessionFixtures.RULES_2023);
 		assertThat(state(facts).trackFlag()).isEqualTo(TrackFlag.SC);
-		facts = facts.onControl(control("{\"category\":\"SafetyCar\",\"message\":\"SAFETY CAR IN THIS LAP\"}"), at, QualifyingRules.REGULATION_2023);
+		facts = facts.onControl(control("{\"category\":\"SafetyCar\",\"message\":\"SAFETY CAR IN THIS LAP\"}"), at, SessionFixtures.RULES_2023);
 		assertThat(state(facts).trackFlag()).isEqualTo(TrackFlag.SC);
 		facts = facts.onControl(control("{\"category\":\"Flag\",\"flag\":\"CLEAR\",\"scope\":\"Track\",\"message\":\"TRACK CLEAR\"}"),
-				at, QualifyingRules.REGULATION_2023);
+				at, SessionFixtures.RULES_2023);
 		assertThat(state(facts).trackFlag()).isEqualTo(TrackFlag.GREEN);
 	}
 
@@ -115,8 +118,8 @@ class SessionFactsTest {
 			for (JsonNode record : SessionFixtures.read(sessionKey, "race_control")) {
 				Instant at = SessionFixtures.at(record.get("date").asString());
 				ParsedControl control = RaceControlParser.parse(record);
-				once = once.onControl(control, at, QualifyingRules.REGULATION_2023);
-				twice = twice.onControl(control, at, QualifyingRules.REGULATION_2023).onControl(control, at, QualifyingRules.REGULATION_2023);
+				once = once.onControl(control, at, SessionFixtures.RULES_2023);
+				twice = twice.onControl(control, at, SessionFixtures.RULES_2023).onControl(control, at, SessionFixtures.RULES_2023);
 			}
 			assertThat(twice).as("session %d", sessionKey).isEqualTo(once);
 		}
@@ -141,6 +144,116 @@ class SessionFactsTest {
 		assertThat(stateAt(9090, "2023-05-27T14:28:13Z").partClock()).isEqualTo(new PartClock(1080, 0, null));
 		assertThat(stateAt(9090, "2023-05-27T14:36:01Z").partClock()).isEqualTo(new PartClock(900, 900, Instant.parse("2023-05-27T14:36:00.098Z")));
 		assertThat(stateAt(9090, "2023-05-27T14:59:01Z").partClock()).isEqualTo(new PartClock(720, 720, Instant.parse("2023-05-27T14:59:00.098Z")));
+	}
+
+	@Test
+	void qualifying2026PartClocks() {
+		SessionFacts facts = SessionFacts.initial().onSession(2026, "Qualifying", REGULATIONS);
+
+		facts = status(facts, 1, "STARTED", "2026-10-03T12:00:00Z");
+		assertThat(state(facts).partClock().durationSeconds()).isEqualTo(1080);
+		facts = status(facts, 1, "FINISHED", "2026-10-03T12:18:00Z");
+		assertThat(state(facts).eliminatedFrom()).isEqualTo(17);
+		facts = status(facts, 2, "STARTED", "2026-10-03T12:25:00Z");
+		facts = status(facts, 2, "FINISHED", "2026-10-03T12:40:00Z");
+		assertThat(state(facts).eliminatedFrom()).isEqualTo(11);
+		facts = status(facts, 3, "STARTED", "2026-10-03T12:48:00Z");
+		assertThat(state(facts).partClock().durationSeconds()).isEqualTo(780);
+	}
+
+	/** SQ1 as race control of session 11379 reports it, with a red flag. */
+	@Test
+	void sprintQualifying2026WithRedFlag() {
+		SessionFacts facts = SessionFacts.initial().onSession(2026, "Sprint Qualifying", REGULATIONS);
+
+		facts = status(facts, 1, "STARTED", "2026-07-03T12:30:02Z");
+		assertThat(state(facts).partClock()).isEqualTo(new PartClock(720, 720, Instant.parse("2026-07-03T12:30:02Z")));
+		facts = status(facts, 1, "ABORTED", "2026-07-03T12:35:51Z");
+		assertThat(state(facts).partClock()).isEqualTo(new PartClock(720, 371, null));
+		facts = status(facts, 1, "STARTED", "2026-07-03T12:46:00Z");
+		assertThat(state(facts).partClock()).isEqualTo(new PartClock(720, 371, Instant.parse("2026-07-03T12:46:00Z")));
+		facts = status(facts, 1, "FINISHED", "2026-07-03T12:52:09Z");
+		assertThat(state(facts).partClock().remainingSeconds()).isCloseTo(2, within(0.001));
+		facts = status(facts, 2, "STARTED", "2026-07-03T13:00:00Z");
+		assertThat(state(facts).partClock().durationSeconds()).isEqualTo(600);
+		facts = status(facts, 3, "STARTED", "2026-07-03T13:20:00Z");
+		assertThat(state(facts).partClock().durationSeconds()).isEqualTo(480);
+	}
+
+	@Test
+	void withoutSessionRecordUsesTheDefaultRegulation() {
+		assertThat(SessionFacts.initial().rules(REGULATIONS)).isEqualTo(REGULATIONS.rulesFor(2026, "Qualifying"));
+	}
+
+	/** Nothing orders the two topics, so the facts must not depend on where the record lands. */
+	@Test
+	void theSessionRecordGivesTheSameFactsWhereverItArrives() {
+		List<JsonNode> records = SessionFixtures.read(9090, "race_control");
+		SessionFacts expected = foldWithSessionAt(records, 0);
+		assertThat(expected.year()).isEqualTo(2023);
+		for (int position = 1; position <= records.size(); position++) {
+			assertThat(foldWithSessionAt(records, position)).as("sessions after %d records", position).isEqualTo(expected);
+		}
+	}
+
+	@Test
+	void lateSessionRecordRecomputesTheOpenPart() {
+		SessionFacts late = status(SessionFacts.initial(), 1, "STARTED", "2023-05-27T14:00:00Z");
+		late = status(late, 1, "ABORTED", "2023-05-27T14:05:00Z");
+		late = status(late, 1, "STARTED", "2023-05-27T14:10:00Z");
+		assertThat(late.partClock()).isEqualTo(new PartClock(1080, 780, Instant.parse("2023-05-27T14:10:00Z")));
+		assertThat(late.knockoutFrom()).isEqualTo(17);
+
+		SessionFacts known = late.onSession(2023, "Sprint Qualifying", REGULATIONS);
+
+		assertThat(known.partClock()).isEqualTo(new PartClock(720, 420, Instant.parse("2023-05-27T14:10:00Z")));
+		assertThat(known.knockoutFrom()).isEqualTo(16);
+		assertThat(known.onSession(2023, "Sprint Qualifying", REGULATIONS)).as("a repeat").isEqualTo(known);
+	}
+
+	@Test
+	void unknownSessionNameHasNoPartClock() {
+		SessionFacts known = status(SessionFacts.initial().onSession(2026, "Shootout", REGULATIONS), 1, "STARTED", "2026-07-03T12:30:02Z");
+		SessionFacts late = status(SessionFacts.initial(), 1, "STARTED", "2026-07-03T12:30:02Z").onSession(2026, "Shootout", REGULATIONS);
+
+		assertThat(known.qualifyingPart()).isEqualTo(1);
+		assertThat(known.partClock()).isNull();
+		assertThat(known.knockoutFrom()).isNull();
+		assertThat(late).isEqualTo(known);
+	}
+
+	@Test
+	void readsAnOldStoreValueWithoutYear() {
+		ObjectNode old = (ObjectNode) MAPPER.valueToTree(SessionFixtures.fold(9090, false).facts());
+		old.remove("year");
+		old.remove("sessionName");
+
+		SessionFacts facts = MAPPER.treeToValue(old, SessionFacts.class);
+
+		assertThat(facts.year()).isNull();
+		assertThat(facts.sessionName()).isNull();
+		assertThat(facts.qualifyingPart()).isEqualTo(3);
+		assertThat(facts.rules(REGULATIONS)).isEqualTo(REGULATIONS.defaultRules());
+	}
+
+	/** One status record folded with the rules the facts themselves choose, as the processor does it. */
+	private static SessionFacts status(SessionFacts facts, int part, String status, String at) {
+		return facts.onControl(control("{\"category\":\"SessionStatus\",\"message\":\"SESSION " + status + "\",\"qualifying_phase\":"
+				+ part + "}"), Instant.parse(at), facts.rules(REGULATIONS));
+	}
+
+	private static SessionFacts foldWithSessionAt(List<JsonNode> records, int position) {
+		SessionFacts facts = SessionFacts.initial();
+		for (int i = 0; i <= records.size(); i++) {
+			if (i == position) {
+				facts = facts.onSession(2023, "Qualifying", REGULATIONS);
+			}
+			if (i < records.size()) {
+				facts = facts.onControl(RaceControlParser.parse(records.get(i)),
+						SessionFixtures.at(records.get(i).get("date").asString()), facts.rules(REGULATIONS));
+			}
+		}
+		return facts;
 	}
 
 	@Test

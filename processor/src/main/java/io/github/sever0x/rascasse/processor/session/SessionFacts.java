@@ -22,6 +22,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 
@@ -47,6 +48,10 @@ import java.util.function.UnaryOperator;
  * <p>{@code standingsBefore} grows by one driver or one team per record of the standings before the
  * session. A driver or a team already held keeps the values it was first given: those are the
  * standings before the session, and nothing later in the run moves them.
+ *
+ * <p>{@code year} and {@code sessionName} choose the qualifying rules and stay out of the contract. They
+ * come from the {@code sessions} record, which can arrive after a part has started, since no order holds
+ * between topics. They are {@code null} until then, and in a value stored before these fields existed.
  */
 public record SessionFacts(
 		SessionPhase phase,
@@ -62,7 +67,9 @@ public record SessionFacts(
 		boolean race,
 		Map<Integer, List<PartWindow>> windows,
 		Map<Integer, DriverFacts> drivers,
-		@Nullable StandingsBefore standingsBefore
+		@Nullable StandingsBefore standingsBefore,
+		@Nullable Integer year,
+		@Nullable String sessionName
 ) {
 
 	public SessionFacts {
@@ -73,14 +80,15 @@ public record SessionFacts(
 
 	public static SessionFacts initial() {
 		return new SessionFacts(SessionPhase.NOT_STARTED, null, null, null, null, TrackFlag.GREEN, null,
-				Map.of(), null, null, false, Map.of(), Map.of(), null);
+				Map.of(), null, null, false, Map.of(), Map.of(), null, null, null);
 	}
 
 	/**
 	 * These facts with one race control record applied. A deleted lap is not applied here: it belongs
-	 * to the driver's {@link LapHistory}, and {@link #withHistory} brings the result back.
+	 * to the driver's {@link LapHistory}, and {@link #withHistory} brings the result back. A part started
+	 * with no {@code rules} has no clock and no knock-out zone.
 	 */
-	public SessionFacts onControl(ParsedControl control, Instant at, QualifyingRules rules) {
+	public SessionFacts onControl(ParsedControl control, Instant at, @Nullable QualifyingRules rules) {
 		Draft draft = new Draft(this);
 		draft.race |= control.lapNumber() != null;
 		switch (control.kind()) {
@@ -114,6 +122,28 @@ public record SessionFacts(
 				// Blue flags, deleted laps and text with no pattern change nothing the session holds.
 			}
 		}
+		return draft.build();
+	}
+
+	/**
+	 * The rules this session runs by, or {@code null} if the regulations have none for it. Until the
+	 * {@code sessions} record arrives they are the default ones.
+	 */
+	@Nullable
+	public QualifyingRules rules(QualifyingRegulations regulations) {
+		return year == null || sessionName == null ? regulations.defaultRules() : regulations.rulesFor(year, sessionName);
+	}
+
+	/**
+	 * These facts with the year and the name of the session. What the rules decided before is decided
+	 * again by the new ones, so the facts are those a fold that knew the session from the start would
+	 * have: the clock keeps the time the part has run, and a running clock keeps running.
+	 */
+	public SessionFacts onSession(int year, String sessionName, QualifyingRegulations regulations) {
+		Draft draft = new Draft(this);
+		draft.year = year;
+		draft.sessionName = sessionName;
+		draft.changeRules(rules(regulations), regulations.rulesFor(year, sessionName));
 		return draft.build();
 	}
 
@@ -331,6 +361,8 @@ public record SessionFacts(
 		private final Map<Integer, List<PartWindow>> windows;
 		private final Map<Integer, DriverFacts> drivers;
 		private StandingsBefore standingsBefore;
+		private Integer year;
+		private String sessionName;
 
 		private Draft(SessionFacts facts) {
 			phase = facts.phase();
@@ -347,6 +379,8 @@ public record SessionFacts(
 			windows = new HashMap<>(facts.windows());
 			drivers = new HashMap<>(facts.drivers());
 			standingsBefore = facts.standingsBefore();
+			year = facts.year();
+			sessionName = facts.sessionName();
 		}
 
 		private void flag(ParsedControl control) {
@@ -387,7 +421,7 @@ public record SessionFacts(
 			}
 		}
 
-		private void session(ParsedControl control, Instant at, QualifyingRules rules) {
+		private void session(ParsedControl control, Instant at, @Nullable QualifyingRules rules) {
 			Action action = control.action();
 			if (action == null) {
 				return;
@@ -412,12 +446,12 @@ public record SessionFacts(
 			}
 		}
 
-		private void startPart(int part, Instant at, QualifyingRules rules) {
+		private void startPart(int part, Instant at, @Nullable QualifyingRules rules) {
 			if (!Integer.valueOf(part).equals(qualifyingPart)) {
 				qualifyingPart = part;
-				Long duration = rules.durationSeconds(part);
+				Long duration = rules == null ? null : rules.durationSeconds(part);
 				partClock = duration == null ? null : new PartClock(duration, duration, at);
-				knockoutFrom = rules.knockoutFrom(part);
+				knockoutFrom = rules == null ? null : rules.knockoutFrom(part);
 			} else if (partClock != null && partClock.runningSince() == null) {
 				partClock = new PartClock(partClock.durationSeconds(), partClock.remainingSeconds(), at);
 			}
@@ -431,8 +465,7 @@ public record SessionFacts(
 
 		private void stopPart(int part, Instant at) {
 			if (Integer.valueOf(part).equals(qualifyingPart) && partClock != null && partClock.runningSince() != null) {
-				double ran = Duration.between(partClock.runningSince(), at).toMillis() / 1000.0;
-				partClock = new PartClock(partClock.durationSeconds(), Math.max(0, partClock.remainingSeconds() - ran), null);
+				partClock = stopped(partClock, at);
 			}
 			List<PartWindow> partWindows = windows.getOrDefault(part, List.of());
 			if (!partWindows.isEmpty() && partWindows.getLast().to() == null) {
@@ -442,13 +475,50 @@ public record SessionFacts(
 			}
 		}
 
+		private static PartClock stopped(PartClock running, Instant at) {
+			double ran = Duration.between(running.runningSince(), at).toMillis() / 1000.0;
+			return new PartClock(running.durationSeconds(), Math.max(0, running.remainingSeconds() - ran), null);
+		}
+
+		private void changeRules(@Nullable QualifyingRules before, @Nullable QualifyingRules after) {
+			if (qualifyingPart == null || Objects.equals(before, after)) {
+				return;
+			}
+			partClock = after == null ? null : clockOf(qualifyingPart, after);
+			knockoutFrom = after == null ? null : after.knockoutFrom(qualifyingPart);
+			// The place says which part set it: each part knocks out from a lower one than the part before.
+			for (int part = qualifyingPart; part >= 1 && eliminatedFrom != null && before != null; part--) {
+				if (eliminatedFrom.equals(before.knockoutFrom(part))) {
+					eliminatedFrom = after == null ? null : after.knockoutFrom(part);
+					break;
+				}
+			}
+		}
+
+		/** The clock of a part run again from its windows: each one runs it, the gap between two stops it. */
+		@Nullable
+		private PartClock clockOf(int part, QualifyingRules rules) {
+			Long duration = rules.durationSeconds(part);
+			if (duration == null) {
+				return null;
+			}
+			PartClock clock = new PartClock(duration, duration, null);
+			for (PartWindow window : windows.getOrDefault(part, List.of())) {
+				clock = new PartClock(duration, clock.remainingSeconds(), window.from());
+				if (window.to() != null) {
+					clock = stopped(clock, window.to());
+				}
+			}
+			return clock;
+		}
+
 		private void driver(int driver, UnaryOperator<DriverFacts> change) {
 			drivers.put(driver, change.apply(drivers.getOrDefault(driver, DriverFacts.NONE)));
 		}
 
 		private SessionFacts build() {
 			return new SessionFacts(phase, qualifyingPart, partClock, knockoutFrom, eliminatedFrom, baseFlag, safetyCar,
-					yellowSectors, drsEnabled, weather, race, windows, drivers, standingsBefore);
+					yellowSectors, drsEnabled, weather, race, windows, drivers, standingsBefore, year, sessionName);
 		}
 	}
 }
