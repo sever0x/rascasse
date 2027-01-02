@@ -47,7 +47,8 @@ public class ApiDataLoader {
 	private static final String SOURCE = "api.openf1.org/v1";
 
 	/**
-	 * The streams fetched with one request each, in ingestion order. The manifest lists its
+	 * The streams kept in one file each, in ingestion order. Each takes one request, except the starting
+	 * grid, which {@link #ingestGrid} may copy or leave out. The manifest lists its
 	 * entries in this order too, except a stream that only a later run could fetch: that one goes last.
 	 * The {@code championship_*_before} streams are absent because no endpoint serves them.
 	 */
@@ -347,6 +348,10 @@ public class ApiDataLoader {
 				.findFirst().orElse(null);
 		if (archived == null) {
 			ingestSimple(meeting, session, type, qualifying.get().sessionKey(), streams, timeRange);
+			if (streams.get(type.id()).records() == 0) {
+				LOG.warn("Session sessionKey={} '{}' archived without a starting grid: none for session {}. A run with "
+						+ "loader.backfill.race-grid=true asks again", session.sessionKey(), session.sessionName(), qualifying.get().sessionKey());
+			}
 			return;
 		}
 		byte[] bytes = read(storageKeyBuilder.resolve(coords(meeting, qualifying.get()), archived.file()));

@@ -15,8 +15,9 @@ import java.util.Optional;
 
 /**
  * Brings an archive written by an older loader up to date: it adds the {@code sessions} stream and the
- * starting grid of races and sprints. A session that already has the stream is left alone, so a rerun
- * makes no request and changes no byte. An empty answer changes nothing either: the next run asks again.
+ * starting grid of races and sprints. A session that already has the records is left alone, so a rerun
+ * changes no byte and makes no request for it. An empty answer changes nothing either: the next run asks
+ * again.
  */
 @Component
 public class SessionBackfiller {

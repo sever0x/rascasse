@@ -116,6 +116,24 @@ class SessionBackfillerTest {
 		assertThat(streams(QUALIFYING).get(1).records()).isEqualTo(3);
 	}
 
+	/** The key and the name put the other meeting first in the index. */
+	@Test
+	void theGridComesFromTheQualifyingOfTheSameMeeting() {
+		String other = "year=2023/meeting=1207_azerbaijan_grand_prix/session=9063_qualifying";
+		byte[] grid = serializer.toJsonlGzip(List.of(row(1, 16)));
+		put(other + "/starting_grid.jsonl.gz", grid);
+		put(other + "/_manifest.json", objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(new SessionManifest(1,
+				new SessionInfo(9063, 1207L, 2023, "Azerbaijan", "Baku", "Azerbaijan Grand Prix", "Qualifying", "Qualifying",
+						"2023-04-28T13:00Z", "2023-04-28T14:00Z"),
+				new IngestInfo("api.openf1.org/v1", "2026-06-13T16:38:52.965394Z", true),
+				new TimeRange("2023-04-28T13:00Z", "2023-04-28T14:00Z"), List.of(entry(StreamType.STARTING_GRID, 1, grid.length)))));
+		new SessionIndexWriter(blobStore, storageKeyBuilder, objectMapper).reindex(BUCKET);
+
+		backfiller.backfillRaceGrid();
+
+		assertThat(streams(RACE).get(1).records()).isEqualTo(3);
+	}
+
 	@Test
 	void secondRunWritesTheSameBytesAndCallsNoApi() {
 		backfiller.backfillSessions();
