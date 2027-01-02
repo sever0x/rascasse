@@ -10,6 +10,7 @@ import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 @Validated
 @ConfigurationProperties(prefix = "ingestion")
@@ -55,6 +56,13 @@ public class IngestionProperties {
 	@DurationMin
 	private Duration settleTime = Duration.ofHours(6);
 
+	/**
+	 * Which session of the same meeting set the grid of a session, by {@code session_name}. OpenF1 keeps
+	 * the grid under the key of that qualifying and has none under the key of the race.
+	 */
+	@NotNull
+	private Map<String, String> gridSource = Map.of("Race", "Qualifying", "Sprint", "Sprint Qualifying");
+
 	public String getBucket() {
 		return bucket;
 	}
@@ -93,6 +101,14 @@ public class IngestionProperties {
 
 	public void setSettleTime(Duration settleTime) {
 		this.settleTime = settleTime;
+	}
+
+	public Map<String, String> getGridSource() {
+		return gridSource;
+	}
+
+	public void setGridSource(Map<String, String> gridSource) {
+		this.gridSource = gridSource;
 	}
 
 	public int getWindowDurationMinutes() {

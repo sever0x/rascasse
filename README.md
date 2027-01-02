@@ -165,6 +165,11 @@ into an archive already on disk:
 
 `loader.autorun=false` keeps the run off the API.
 
+Two more runs bring an archive of an older loader up to date. They start no download of their own:
+`--loader.backfill.sessions=true` adds the `sessions` stream, one request per session, and
+`--loader.backfill.race-grid=true` copies the starting grid of each race and sprint from its
+qualifying.
+
 Layout:
 
 ```
