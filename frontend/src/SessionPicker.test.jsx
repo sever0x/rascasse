@@ -88,6 +88,12 @@ describe('SessionPicker', () => {
 			'Spain · Spain circuit', 'RRace4 Jun',
 			'Monaco · Monaco circuit', 'RRace28 May', 'QQualifying27 May', 'PPractice 126 May'
 		]);
+
+		// The filter hides the first meeting of each year: the heading moves to the next one.
+		fireEvent.change(filter(), {target: {value: 'monaco race'}});
+
+		expect(screen.getByRole('group', {name: '2026 Monaco · Monaco circuit'})).not.toBeNull();
+		expect(screen.getByRole('group', {name: '2023 Monaco · Monaco circuit'})).not.toBeNull();
 	});
 
 	it('aCircuitNamedAsItsCountryIsWrittenOnce', async () => {

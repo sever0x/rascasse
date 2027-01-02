@@ -501,9 +501,10 @@ input {
 
 .picker-year-label {
 	padding: 0.5rem 0.8rem 0.2rem;
-	font-family: var(--mono);
-	font-size: 0.95rem;
-	font-weight: 700;
+	font-size: 1rem;
+	font-style: italic;
+	font-weight: 900;
+	letter-spacing: 0.04em;
 }
 
 .picker-group-label {
