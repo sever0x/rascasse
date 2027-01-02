@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -90,6 +91,10 @@ final class SessionFixtures {
 		return timeline;
 	}
 
+	/** The rules of every qualifying the fixtures hold: 18, 15 and 12 minutes, five cars out twice, twenty cars. */
+	static final QualifyingRules RULES_2023 = new QualifyingRules(
+			List.of(Duration.ofMinutes(18), Duration.ofMinutes(15), Duration.ofMinutes(12)), List.of(5, 5), 20);
+
 	/** Folds the whole timeline. */
 	static Fold fold(long sessionKey, boolean withWeather) {
 		return fold(sessionKey, withWeather, Instant.MAX, (timed, fold) -> { });
@@ -109,7 +114,7 @@ final class SessionFixtures {
 			switch (timed.type()) {
 				case RACE_CONTROL -> {
 					ParsedControl control = RaceControlParser.parse(timed.payload());
-					facts = facts.onControl(control, timed.at(), QualifyingRules.REGULATION_2023);
+					facts = facts.onControl(control, timed.at(), RULES_2023);
 					if (control.kind() == FeedKind.LAP_DELETED && control.driver() != null && control.deletedLapMillis() != null) {
 						int driver = control.driver();
 						LapHistory history = histories.getOrDefault(driver, LapHistory.empty()).onDeletion(control.deletedLapMillis());
