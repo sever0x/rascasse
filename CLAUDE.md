@@ -395,7 +395,8 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   still and no `status` goes for several seconds.
 - The stream never starts a broadcast. Only `GET /api/sessions/{key}/leaderboard` does. In a stream
   frame `IDLE` reads as `stopped`, and an unreachable replay as `unavailable`.
-- `serving.sessions.scheduled-laps` gives the race distance (9094: 78). The data cannot: lap 79 is the
+- `serving.sessions.scheduled-laps` gives the race distance: `by-session` by session key, else
+  `by-circuit` by circuit and session name (Monte Carlo `Race`: 78). The data cannot: lap 79 is the
   leader's lap after the chequered flag, so the counter shows `min(leaderLap, scheduledLaps)`.
 - `SseEmitter` gets an explicit timeout (`serving.stream.emitter-timeout`) because the container's
   own async timeout is 30 s, and a comment-ping goes out every 15 s.

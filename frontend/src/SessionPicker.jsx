@@ -1,14 +1,23 @@
 import {useEffect, useId, useMemo, useRef, useState} from 'react';
 
-// The short mark of each session type on its line of the list.
-const TYPE_TAG = {Race: 'R', Qualifying: 'Q', Practice: 'P', Sprint: 'S'};
+// The short mark of a session on its line of the list. The name goes first: OpenF1 gives a sprint the
+// type `Race` and a sprint qualifying the type `Qualifying`.
+const NAME_TAG = {Sprint: 'S', 'Sprint Qualifying': 'SQ'};
+const TYPE_TAG = {Race: 'R', Qualifying: 'Q', Practice: 'P'};
 
 function typeTag(session) {
-	return TYPE_TAG[session.sessionType] ?? (session.sessionType ?? '?').slice(0, 1).toUpperCase();
+	return NAME_TAG[session.sessionName] ?? TYPE_TAG[session.sessionType] ?? (session.sessionType ?? '?').slice(0, 1).toUpperCase();
 }
 
+/** `Spain · Madring`, or `Singapore` alone. A country can hold several meetings in one year. */
 function meetingOf(session) {
-	return [session.year, session.country].filter(part => part != null).join(' ');
+	return [...new Set([session.country, session.circuit])].filter(part => part != null).join(' · ');
+}
+
+/** Latest year first, latest start first inside it, a start that does not parse at the end of its year. */
+function byNewest(left, right) {
+	const start = session => Date.parse(session.dateStart) || 0;
+	return (right.year ?? 0) - (left.year ?? 0) || start(right) - start(left);
 }
 
 /** `27 May`, the day of the session start in UTC, or nothing for a date that does not parse. */
@@ -32,15 +41,17 @@ function matches(session, words) {
 function groupByMeeting(sessions) {
 	const groups = new Map();
 	for (const session of sessions) {
-		const meeting = meetingOf(session);
-		if (!groups.has(meeting)) {
-			groups.set(meeting, []);
+		const key = `${session.year} ${meetingOf(session)}`;
+		if (!groups.has(key)) {
+			groups.set(key, []);
 		}
-		groups.get(meeting).push(session);
+		groups.get(key).push(session);
 	}
 	let index = 0;
-	return [...groups].map(([meeting, members]) => ({
-		meeting,
+	return [...groups].map(([key, members]) => ({
+		key,
+		year: members[0].year,
+		meeting: meetingOf(members[0]),
 		entries: members.map(session => ({session, index: index++}))
 	}));
 }
@@ -49,7 +60,8 @@ function groupByMeeting(sessions) {
  * Picks a session of the archive. Sessions come from the archive index, so the list is there before
  * any broadcast has run.
  *
- * A button opens a list of the sessions grouped by meeting, with a filter field on top. The filter
+ * A button opens a list of the sessions, newest first, grouped by meeting under a heading for each
+ * year, with a filter field on top. The filter
  * keeps the sessions whose year, country, circuit and name hold every word typed. The arrow keys move
  * through what the filter keeps, Enter picks, Escape closes; a click outside closes too.
  *
@@ -116,7 +128,7 @@ export default function SessionPicker({session, onChange}) {
 		return () => document.removeEventListener('pointerdown', onPointerDown);
 	}, [open]);
 
-	const options = useMemo(() => (Array.isArray(sessions) ? sessions : []), [sessions]);
+	const options = useMemo(() => (Array.isArray(sessions) ? [...sessions].sort(byNewest) : []), [sessions]);
 	const shown = useMemo(() => {
 		const words = query.toLowerCase().split(/\s+/).filter(Boolean);
 		return options.filter(candidate => matches(candidate, words));
@@ -211,7 +223,10 @@ export default function SessionPicker({session, onChange}) {
 					/>
 					<div className="picker-list" id={`${baseId}-list`} role="listbox" aria-label="Sessions">
 						{groups.map((group, groupIndex) => (
-							<div key={group.meeting} role="group" aria-labelledby={`${baseId}-group-${groupIndex}`} className="picker-group">
+							<div key={group.key} role="group" aria-labelledby={`${baseId}-year-${group.year} ${baseId}-group-${groupIndex}`} className="picker-group">
+								{group.year !== groups[groupIndex - 1]?.year && (
+									<div className="picker-year-label" id={`${baseId}-year-${group.year}`}>{group.year}</div>
+								)}
 								<div className="picker-group-label" id={`${baseId}-group-${groupIndex}`}>{group.meeting}</div>
 								{group.entries.map(({session: candidate, index: own}) => {
 									const selected = candidate.sessionKey === session?.sessionKey;

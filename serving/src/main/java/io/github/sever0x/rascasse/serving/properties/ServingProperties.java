@@ -1,5 +1,6 @@
 package io.github.sever0x.rascasse.serving.properties;
 
+import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -180,18 +181,40 @@ public class ServingProperties {
 	/** Facts about a session the archive does not carry. */
 	public static class Sessions {
 
-		/**
-		 * Planned race distance by session key. The data cannot give it: a lapped car's lap counted
-		 * after the leader finished makes the highest lap number one more than the distance.
-		 */
-		private Map<Long, Integer> scheduledLaps = new HashMap<>();
+		private ScheduledLaps scheduledLaps = new ScheduledLaps(null, null);
 
-		public Map<Long, Integer> getScheduledLaps() {
+		public ScheduledLaps getScheduledLaps() {
 			return scheduledLaps;
 		}
 
-		public void setScheduledLaps(Map<Long, Integer> scheduledLaps) {
+		public void setScheduledLaps(ScheduledLaps scheduledLaps) {
 			this.scheduledLaps = scheduledLaps;
+		}
+	}
+
+	/**
+	 * Planned race distances. The data cannot give them: a lapped car's lap counted after the leader
+	 * finished makes the highest lap number one more than the distance, and a race can end early.
+	 *
+	 * @param byCircuit laps by circuit, as the archive index names it, then by session name
+	 * @param bySession laps by session key, for a session that ran to another distance than its
+	 *                  circuit's; wins over {@code byCircuit}
+	 */
+	public record ScheduledLaps(Map<String, Map<String, Integer>> byCircuit, Map<Long, Integer> bySession) {
+
+		public ScheduledLaps {
+			byCircuit = byCircuit == null ? Map.of() : new HashMap<>(byCircuit);
+			bySession = bySession == null ? Map.of() : new HashMap<>(bySession);
+		}
+
+		/** The distance of a session, or {@code null} when none is configured. */
+		public @Nullable Integer of(long sessionKey, @Nullable String circuit, @Nullable String sessionName) {
+			Integer own = bySession.get(sessionKey);
+			if (own != null || circuit == null || sessionName == null) {
+				return own;
+			}
+			Map<String, Integer> bySessionName = byCircuit.get(circuit);
+			return bySessionName == null ? null : bySessionName.get(sessionName);
 		}
 	}
 }
