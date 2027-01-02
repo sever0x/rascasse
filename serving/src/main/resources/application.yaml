@@ -89,6 +89,11 @@ serving:
         "[Suzuka]": {Race: 53}
         "[Yas Marina Circuit]": {Race: 58}
         "[Zandvoort]": {Race: 72, Sprint: 24}
+      by-session:
+        # Cut before the start: Montreal race 70 to 68, Singapore sprint 21 to 20, Sepang race 56 to 55.
+        "[11291]": 68
+        "[11383]": 20
+        "[11731]": 55
 
 blob-store:
   local:

@@ -108,19 +108,27 @@ and the archive lives at the repo root's `./blob-store`. Launch from the repo ro
 `--blob-store.local.root-directory=<path>`.
 
 Useful overrides: `--replay.sink=console` (print instead of producing), `--replay.speed=25`
-(25x real time), `--replay.session-key=9094`, `--ingestion.meeting-key=1210`.
+(25x real time), `--replay.session-key=9094`,
+`--ingestion.year=2026 --ingestion.meeting-keys=1308` (an empty `--ingestion.meeting-keys=` asks for the
+whole season).
 
 ## Architecture
 
 Two planes, joined only by the archive:
 
 **Batch — `loader`.** Walks OpenF1 (`api.openf1.org/v1`) meeting by meeting, session by session,
-and writes gzipped JSONL into `BlobStore`. Ordering is fixed (ADR-0012): catalogue → `drivers` →
-light streams → results → heavy streams (`car_data`, `location`) → `_manifest.json` last.
+and writes gzipped JSONL into `BlobStore`. Ordering is fixed (ADR-0012): catalogue → `sessions` →
+`drivers` → light streams → results → heavy streams (`car_data`, `location`) → `_manifest.json` last.
 
 A separate loader run, `loader.derive.championship-before=true`, writes the two derived streams
 `championship_drivers_before` and `championship_teams_before` (the standings before the session) into
-an archive already downloaded. It bypasses `.lock` and rewrites the manifest idempotently.
+an archive already downloaded. It bypasses `.lock` and rewrites the manifest idempotently. Two repair
+runs work the same way on an archive of an older loader: `loader.backfill.sessions=true` adds the
+`sessions` stream (one request per session), `loader.backfill.race-grid=true` copies the grid of each
+race and sprint from its qualifying. Either flag keeps the load off.
+
+The actuator's web server keeps `loader` alive after its work is done; a one-off run ends by itself with
+`--spring.main.web-application-type=none`.
 
 **Stream — `replay`.** Reads a session's manifest and sends it in three parts, as `StreamType.release`
 says: the roster and the standings before the session, then the timeline, then the results, the grid
@@ -172,8 +180,8 @@ telemetry charts off `car_data`, Kubernetes and AWS.
      materialized into an `InMemoryTape` and merged alongside the timeseries.
    - `STATIC` — roster/aggregate data with no event time; emitted once, off the timeline.
 
-   `Release` says where a stream goes relative to the timeline. `BEFORE_TIMELINE` (`drivers`, the
-   standings before) is stamped with the session start. `AFTER_TIMELINE` (`session_result`,
+   `Release` says where a stream goes relative to the timeline. `BEFORE_TIMELINE` (`sessions`,
+   `drivers`, the standings before) is stamped with the session start. `AFTER_TIMELINE` (`session_result`,
    `starting_grid`, `championship_*`) gives the outcome away, goes only from a run that played its
    timeline to the end, and is stamped with the playhead. It is a separate property, not a fourth
    role, because the manifest carries the role as text.
@@ -213,14 +221,15 @@ telemetry charts off `car_data`, Kubernetes and AWS.
 
 ```
 blob-store/f1-telemetry-raw/
-  .lock                                        # whole year ingested
   index/sessions.json
-  year=2023/meeting=1210_monaco_grand_prix/
-    .lock                                      # this meeting ingested
-    session=9094_race/
-      _manifest.json
-      drivers.jsonl.gz  position.jsonl.gz  ...
-      car_data/part-000.jsonl.gz  ...          # chunked, non-overlapping time windows
+  year=2023/
+    .lock                                      # every meeting of the year ingested
+    meeting=1210_monaco_grand_prix/
+      .lock                                    # this meeting ingested
+      session=9094_race/
+        _manifest.json
+        sessions.jsonl.gz  drivers.jsonl.gz  position.jsonl.gz  ...
+        car_data/part-000.jsonl.gz  ...        # chunked, non-overlapping time windows
 ```
 
 All keys are built by `StorageKeyBuilder` — never assemble a path by hand. `BlobStore` is
@@ -234,11 +243,19 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   `ingestion.part-duration-minutes`, which is also the resume granularity.
 - All API traffic goes through `RateLimitedApiClient` (single entry point, 30 req/min sliding
   window, 429 backoff). Do not call the API from anywhere else.
-- Reruns are idempotent: `.lock` markers short-circuit completed buckets/meetings, and the
+- Reruns are idempotent: `.lock` markers short-circuit completed years and meetings, and the
   manifest checkpoints per-stream progress within a session. Failure resumes rather than restarts.
 - OpenF1 returns **404 "No results found" instead of an empty array** when a session has no data
   for an endpoint (e.g. `intervals` in practice); `ApiRetriever` maps that to `List.of()`.
-- Streams are written sorted by event time — that is replay's Stage 0 precondition.
+- Streams are written sorted by event time — that is replay's Stage 0 precondition. OpenF1 does not
+  always answer in that order, so `loader` sorts: records with no time first, equal times in the order
+  of the answer. A record is archived as OpenF1 sent it, not through a model.
+- A session is skipped when it is cancelled, when its name is not in `ingestion.session-names` (testing
+  days), or when it ended less than `ingestion.settle-time` (6 h) ago. A session whose result is not out
+  yet stays incomplete. A meeting with a session skipped as too recent or left incomplete gets no `.lock`,
+  so the next run asks again.
+- OpenF1 keeps no starting grid under the key of a race or a sprint. It comes from the qualifying that
+  `ingestion.grid-source` pairs with it: `Race` with `Qualifying`, `Sprint` with `Sprint Qualifying`.
 
 ### Replay invariants
 
@@ -347,7 +364,10 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   changes.
 - A session is a race when its `race_control` records carry `lap_number`; practice and qualifying
   carry none. The qualifying part is the union of the windows `STARTED -> ABORTED | FINISHED`; the part
-  lengths and knock-outs come from `processor.qualifying`.
+  lengths and knock-outs come from `processor.qualifying.regulations`, by the year and name that the
+  session's own `sessions` record gives: the entry with the greatest `from-year` not after that year.
+  Until that record arrives the newest `Qualifying` rules apply, and a late one recounts the clock. A
+  session name with no rules has no clock and no knock-out.
 - Race control deletes a lap by its time. A deletion names the lap of that driver whose time matches
   within a millisecond, and waits in `pendingDeletions` until that lap opens. A deleted lap and an
   out-lap never count towards a best.

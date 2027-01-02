@@ -65,9 +65,9 @@ class SessionCatalogTest {
 	@Test
 	void sprintHasItsOwnDistance() throws IOException {
 		assertThat(catalog(shipped(), entry(11388, 2026, "Singapore", "Race"),
-				entry(11383, 2026, "Singapore", "Sprint"),
+				entry(11275, 2026, "Miami", "Sprint"),
 				entry(11379, 2026, "Singapore", "Sprint Qualifying")).listSessions())
-				.extracting(SessionSummary::scheduledLaps).containsExactly(62, 21, null);
+				.extracting(SessionSummary::scheduledLaps).containsExactly(62, 19, null);
 	}
 
 	/** An entry with no circuit or no name must not fail the whole list. */
@@ -86,6 +86,14 @@ class SessionCatalogTest {
 		assertThat(catalog(properties, race(), practice()).listSessions())
 				.extracting(SessionSummary::scheduledLaps).containsExactly(78, null);
 		assertThat(properties.getStream().getFeedSnapshotSize()).isEqualTo(100);
+	}
+
+	/** Three sessions of 2026 were cut before their start: extra formation laps or rain. */
+	@Test
+	void theShippedConfigurationCarriesTheShortenedSessionsOf2026() throws IOException {
+		assertThat(catalog(shipped(), entry(11291, 2026, "Montreal", "Race"), entry(11286, 2026, "Montreal", "Sprint"),
+				entry(11383, 2026, "Singapore", "Sprint"), entry(11731, 2026, "Kuala Lumpur", "Race")).listSessions())
+				.extracting(SessionSummary::scheduledLaps).containsExactly(68, 23, 20, 55);
 	}
 
 	/** The circuit names as OpenF1 spells them in {@code circuit_short_name}, the archive's circuit. */
