@@ -34,6 +34,9 @@ public record QualifyingRegulations(List<Regulation> regulations) {
 	public record Regulation(int fromYear, Map<String, QualifyingRules> sessions) {
 
 		public Regulation {
+			if (fromYear <= 0) {
+				throw new IllegalArgumentException("A qualifying regulation needs a from-year, got " + fromYear);
+			}
 			sessions = sessions == null ? Map.of() : Map.copyOf(sessions);
 		}
 	}
