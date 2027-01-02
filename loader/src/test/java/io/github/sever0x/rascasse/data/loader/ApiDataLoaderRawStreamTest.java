@@ -105,7 +105,7 @@ class ApiDataLoaderRawStreamTest {
 				blobStore.getObject(BUCKET, SESSION_PREFIX + "_manifest.json"), SessionManifest.class);
 		assertThat(manifest.ingest().complete()).isTrue();
 		assertThat(manifest.streams()).extracting(SessionManifest.StreamEntry::name).containsExactly(
-				"drivers", "weather", "stints", "race_control", "position", "intervals", "laps", "pit",
+				"sessions", "drivers", "weather", "stints", "race_control", "position", "intervals", "laps", "pit",
 				"starting_grid", "session_result", "team_radio", "overtakes", "championship_drivers",
 				"championship_teams", "car_data", "location");
 	}

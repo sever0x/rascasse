@@ -53,8 +53,8 @@ class ChampionshipBeforeDeriverTest {
 
 	private final TelemetrySerializer serializer = new TelemetrySerializer(objectMapper);
 
-	private final ChampionshipBeforeDeriver deriver = new ChampionshipBeforeDeriver(blobStore, storageKeyBuilder,
-			new SessionIndexReader(blobStore, storageKeyBuilder, objectMapper), serializer, objectMapper);
+	private final ChampionshipBeforeDeriver deriver = new ChampionshipBeforeDeriver(new ArchiveEditor(blobStore, storageKeyBuilder,
+			new SessionIndexReader(blobStore, storageKeyBuilder, objectMapper), objectMapper), serializer, objectMapper);
 
 	@BeforeEach
 	void writeALockedMeetingWithARaceAndAPractice() {

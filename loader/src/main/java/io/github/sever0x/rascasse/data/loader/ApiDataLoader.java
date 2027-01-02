@@ -22,7 +22,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -33,6 +35,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -44,11 +47,13 @@ public class ApiDataLoader {
 	private static final String SOURCE = "api.openf1.org/v1";
 
 	/**
-	 * The streams fetched with one request each, in ingestion order. The manifest lists its
+	 * The streams kept in one file each, in ingestion order. Each takes one request, except the starting
+	 * grid, which {@link #ingestGrid} may copy or leave out. The manifest lists its
 	 * entries in this order too, except a stream that only a later run could fetch: that one goes last.
 	 * The {@code championship_*_before} streams are absent because no endpoint serves them.
 	 */
 	private static final List<StreamType> SIMPLE_STREAMS = List.of(
+			StreamType.SESSIONS,
 			StreamType.DRIVERS,
 			StreamType.WEATHER,
 			StreamType.STINTS,
@@ -202,7 +207,7 @@ public class ApiDataLoader {
 				continue;
 			}
 			try {
-				if (!ingestSession(meeting, session)) {
+				if (!ingestSession(meeting, session, sessions)) {
 					pending++;
 				}
 			} catch (Exception e) {
@@ -261,7 +266,7 @@ public class ApiDataLoader {
 	}
 
 	/** Returns whether the session is complete in the archive when the method ends. */
-	private boolean ingestSession(Meeting meeting, Session session) {
+	private boolean ingestSession(Meeting meeting, Session session, List<Session> allOfMeeting) {
 		// The manifest doubles as the resume checkpoint: it lists every stream already persisted
 		// (chunked streams carry the parts done so far) and carries an ingest.complete flag.
 		// We load it, skip whatever it already covers, and append as we go.
@@ -285,7 +290,11 @@ public class ApiDataLoader {
 		LOG.info("Session sessionKey={} '{}' ({}) - {}...", session.sessionKey(), session.sessionName(), session.sessionType(), verb);
 
 		for (StreamType type : SIMPLE_STREAMS) {
-			ingestSimple(meeting, session, type, streams, timeRange);
+			if (type == StreamType.STARTING_GRID) {
+				ingestGrid(meeting, session, allOfMeeting, streams, timeRange);
+			} else {
+				ingestSimple(meeting, session, type, session.sessionKey(), streams, timeRange);
+			}
 		}
 		for (StreamType type : CHUNKED_STREAMS) {
 			ingestChunked(meeting, session, type, streams, timeRange);
@@ -304,7 +313,55 @@ public class ApiDataLoader {
 		return true;
 	}
 
-	private void ingestSimple(Meeting meeting, Session session, StreamType type,
+	/**
+	 * Archives the starting grid. A qualifying has its own; a race and a sprint take that of the
+	 * qualifying that set it, from the archive if it is there. {@code allOfMeeting} holds the sessions the
+	 * run does not ingest too, since the qualifying can be one of them. Any other session has no grid, and
+	 * its manifest does not list the stream. The records keep the {@code session_key} of the qualifying.
+	 */
+	private void ingestGrid(Meeting meeting, Session session, List<Session> allOfMeeting,
+	                        Map<String, StreamEntry> streams, TimeRangeTracker timeRange) {
+		StreamType type = StreamType.STARTING_GRID;
+		String source = ingestionProperties.getGridSource().get(session.sessionName());
+		if (source == null) {
+			if (ingestionProperties.getGridSource().containsValue(session.sessionName())) {
+				ingestSimple(meeting, session, type, session.sessionKey(), streams, timeRange);
+			}
+			return;
+		}
+		if (streams.containsKey(type.id())) {
+			LOG.info("  {}: skipped, already ingested", type.id());
+			return;
+		}
+
+		Optional<Session> qualifying = GridSource.find(allOfMeeting, source);
+		String file = storageKeyBuilder.simpleFile(type.id());
+		if (qualifying.isEmpty()) {
+			LOG.warn("Session sessionKey={} '{}' has no {} in its meeting - archived without a starting grid",
+					session.sessionKey(), session.sessionName(), source);
+			recordStream(meeting, session, simpleEntry(type, 0, 0, file), streams, timeRange);
+			return;
+		}
+		SessionManifest sourceManifest = loadExistingManifest(meeting, qualifying.get());
+		StreamEntry archived = sourceManifest == null || sourceManifest.streams() == null ? null : sourceManifest.streams().stream()
+				.filter(entry -> type.id().equals(entry.name()) && entry.records() > 0)
+				.findFirst().orElse(null);
+		if (archived == null) {
+			ingestSimple(meeting, session, type, qualifying.get().sessionKey(), streams, timeRange);
+			if (streams.get(type.id()).records() == 0) {
+				LOG.warn("Session sessionKey={} '{}' archived without a starting grid: none for session {}. A run with "
+						+ "loader.backfill.race-grid=true asks again", session.sessionKey(), session.sessionName(), qualifying.get().sessionKey());
+			}
+			return;
+		}
+		byte[] bytes = read(storageKeyBuilder.resolve(coords(meeting, qualifying.get()), archived.file()));
+		blobStore.putObject(ingestionProperties.getBucket(), storageKeyBuilder.resolve(coords(meeting, session), file), new ByteArrayInputStream(bytes), bytes.length);
+		recordStream(meeting, session, simpleEntry(type, archived.records(), bytes.length, file), streams, timeRange);
+		LOG.info("  {}: {} records, copied from session {}", type.id(), archived.records(), qualifying.get().sessionKey());
+	}
+
+	/** {@code sourceKey} is the session the API is asked for: the session itself, except for a race grid. */
+	private void ingestSimple(Meeting meeting, Session session, StreamType type, long sourceKey,
 	                          Map<String, StreamEntry> streams, TimeRangeTracker timeRange) {
 		if (streams.containsKey(type.id())) {
 			LOG.info("  {}: skipped, already ingested", type.id());
@@ -312,7 +369,7 @@ public class ApiDataLoader {
 		}
 
 		LOG.info("  fetching {}...", type.id());
-		List<JsonNode> records = sortByEventTime(apiRetriever.fetch(type, session.sessionKey()), type);
+		List<JsonNode> records = sortByEventTime(apiRetriever.fetch(type, sourceKey), type);
 		String file = storageKeyBuilder.simpleFile(type.id());
 		if (records.isEmpty() && isStillToCome(session, type, streams)) {
 			LOG.info("  {}: no data yet, the next run asks again", type.id());
@@ -470,6 +527,14 @@ public class ApiDataLoader {
 			return OffsetDateTime.parse(value.asString()).toInstant();
 		} catch (RuntimeException e) {
 			return null;
+		}
+	}
+
+	private byte[] read(String key) {
+		try (InputStream in = blobStore.getObject(ingestionProperties.getBucket(), key)) {
+			return in.readAllBytes();
+		} catch (IOException e) {
+			throw new UncheckedIOException("Failed to read " + key, e);
 		}
 	}
 

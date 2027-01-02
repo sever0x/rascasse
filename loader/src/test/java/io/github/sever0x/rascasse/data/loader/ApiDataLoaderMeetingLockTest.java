@@ -112,11 +112,11 @@ class ApiDataLoaderMeetingLockTest {
 		loader.load();
 
 		// Second run, same archive, the endpoint now answers.
-		doReturn(List.of()).when(apiRetriever).fetch(StreamType.DRIVERS, BAD_SESSION);
+		doReturn(List.of()).when(apiRetriever).fetch(StreamType.SESSIONS, BAD_SESSION);
 		loader.load();
 
 		verify(apiRetriever, times(2)).getSessionsByMeeting(2023, MEETING_KEY);
-		verify(apiRetriever, times(2)).fetch(StreamType.DRIVERS, BAD_SESSION);
+		verify(apiRetriever, times(2)).fetch(StreamType.SESSIONS, BAD_SESSION);
 		assertThat(blobStore.exists(BUCKET, MEETING_LOCK_KEY))
 				.as("meeting .lock after the rerun completed the meeting")
 				.isTrue();
@@ -168,7 +168,7 @@ class ApiDataLoaderMeetingLockTest {
 	}
 
 	private void failOn(long sessionKey) {
-		doThrow(new IllegalStateException("OpenF1 unreachable")).when(apiRetriever).fetch(StreamType.DRIVERS, sessionKey);
+		doThrow(new IllegalStateException("OpenF1 unreachable")).when(apiRetriever).fetch(StreamType.SESSIONS, sessionKey);
 	}
 
 	private static Session session(long sessionKey, String name) {

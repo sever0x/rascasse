@@ -165,6 +165,11 @@ into an archive already on disk:
 
 `loader.autorun=false` keeps the run off the API.
 
+Two more runs bring an archive of an older loader up to date. They start no download of their own:
+`--loader.backfill.sessions=true` adds the `sessions` stream, one request per session, and
+`--loader.backfill.race-grid=true` copies the starting grid of each race and sprint from its
+qualifying.
+
 Layout:
 
 ```
@@ -180,8 +185,9 @@ blob-store/f1-telemetry-raw/
 
 What one race holds, taking session 9094 as the example: `car_data` 531 120 records, `location`
 542 720, `intervals` 30 074, `laps` 1 516, `position` 300, `race_control` 244, `team_radio` 195,
-`weather` 176, `overtakes` 146, `stints` 57. OpenF1 returned nothing for `pit` and `starting_grid` in
-2023, so those two files are empty. Pit stops come from `stints` instead.
+`weather` 176, `overtakes` 146, `stints` 57. OpenF1 returned nothing for `pit`, so the manifest
+lists it with no records and no file. Pit stops come from `stints` instead. The starting grid of a
+race comes from its qualifying: OpenF1 has none under the key of the race.
 
 ## Configuration worth knowing
 

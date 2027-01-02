@@ -18,11 +18,20 @@ class StreamTypeReleaseTest {
 			StreamType.CHAMPIONSHIP_DRIVERS, StreamType.CHAMPIONSHIP_TEAMS);
 
 	private static final Set<StreamType> BEFORE_TIMELINE = EnumSet.of(
-			StreamType.DRIVERS, StreamType.CHAMPIONSHIP_DRIVERS_BEFORE, StreamType.CHAMPIONSHIP_TEAMS_BEFORE);
+			StreamType.SESSIONS, StreamType.DRIVERS, StreamType.CHAMPIONSHIP_DRIVERS_BEFORE, StreamType.CHAMPIONSHIP_TEAMS_BEFORE);
 
 	@Test
 	void driversIsBeforeTimeline() {
 		assertThat(StreamType.DRIVERS.release()).isEqualTo(Release.BEFORE_TIMELINE);
+	}
+
+	/** Replay sends the year and the name of the session ahead of everything they decide. */
+	@Test
+	void sessionsIsStaticSessionKeyedAndBeforeTimeline() {
+		assertThat(StreamType.byId("sessions")).isEqualTo(StreamType.SESSIONS);
+		assertThat(StreamType.SESSIONS.role()).isEqualTo(StreamType.Role.STATIC);
+		assertThat(StreamType.SESSIONS.release()).isEqualTo(Release.BEFORE_TIMELINE);
+		assertThat(StreamType.SESSIONS.partitionKey()).isEqualTo(StreamType.PartKey.SESSION);
 	}
 
 	@Test
@@ -46,7 +55,7 @@ class StreamTypeReleaseTest {
 
 	@Test
 	void everyOtherStreamIsTimeline() {
-		assertThat(StreamType.values()).hasSize(18);
+		assertThat(StreamType.values()).hasSize(19);
 
 		Arrays.stream(StreamType.values())
 				.filter(type -> !BEFORE_TIMELINE.contains(type) && !AFTER_TIMELINE.contains(type))
