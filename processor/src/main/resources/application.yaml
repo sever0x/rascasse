@@ -20,11 +20,18 @@ spring:
 
 processor:
   store-type: memory
-  # The regulation qualifying runs by: 2023 values. The processor reads no archive to learn them.
+  # The regulations qualifying runs by. The processor takes the latest entry not after the year of the
+  # session, and the session by its name. A name with a space needs the brackets.
   qualifying:
-    part-durations: 18m,15m,12m
-    knockouts: 5,5
-    cars: 20
+    regulations:
+      - from-year: 2023
+        sessions:
+          "[Qualifying]": { part-durations: "18m,15m,12m", knockouts: "5,5", cars: 20 }
+          "[Sprint Qualifying]": { part-durations: "12m,10m,8m", knockouts: "5,5", cars: 20 }
+      - from-year: 2026
+        sessions:
+          "[Qualifying]": { part-durations: "18m,15m,13m", knockouts: "6,6", cars: 22 }
+          "[Sprint Qualifying]": { part-durations: "12m,10m,8m", knockouts: "6,6", cars: 22 }
 
 logging:
   file:

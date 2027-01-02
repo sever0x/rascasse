@@ -1,6 +1,6 @@
 package io.github.sever0x.rascasse.data.loader.api;
 
-import io.github.sever0x.rascasse.data.loader.api.model.Interval;
+import io.github.sever0x.rascasse.data.storage.manifest.StreamType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -9,7 +9,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.JsonNode;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,14 +48,14 @@ class ApiRetrieverTest {
 	}
 
 	@Test
-	void aNotFoundAnswerReadsAsNoRecords() {
+	void fetchMapsNotFoundToAnEmptyList() {
 		server.expect(requestTo(INTERVALS_URL))
 				.andExpect(method(HttpMethod.GET))
 				.andRespond(withStatus(HttpStatus.NOT_FOUND)
 						.contentType(MediaType.APPLICATION_JSON)
 						.body("{\"detail\":\"No results found\"}"));
 
-		assertThat(retriever.getIntervalHistoryBySession(9094L)).isEmpty();
+		assertThat(retriever.fetch(StreamType.INTERVALS, 9094L)).isEmpty();
 		server.verify();
 	}
 
@@ -63,7 +65,7 @@ class ApiRetrieverTest {
 		server.expect(requestTo(INTERVALS_URL))
 				.andRespond(withStatus(HttpStatus.NO_CONTENT));
 
-		assertThat(retriever.getIntervalHistoryBySession(9094L)).isEmpty();
+		assertThat(retriever.fetch(StreamType.INTERVALS, 9094L)).isEmpty();
 		server.verify();
 	}
 
@@ -77,11 +79,45 @@ class ApiRetrieverTest {
 						]
 						""", MediaType.APPLICATION_JSON));
 
-		List<Interval> intervals = retriever.getIntervalHistoryBySession(9094L);
+		List<JsonNode> intervals = retriever.fetch(StreamType.INTERVALS, 9094L);
 
 		assertThat(intervals).hasSize(1);
-		assertThat(intervals.getFirst().driverNumber()).isEqualTo(1);
-		assertThat(intervals.getFirst().date()).isEqualTo("2023-05-28T13:05:00.000000+00:00");
+		assertThat(intervals.getFirst().get("driver_number").intValue()).isEqualTo(1);
+		assertThat(intervals.getFirst().get("date").asString()).isEqualTo("2023-05-28T13:05:00.000000+00:00");
+		server.verify();
+	}
+
+	@Test
+	void meetingsAndSessionsCarryTheConfiguredYear() {
+		server.expect(requestTo("https://api.openf1.org/v1/meetings?year=2026"))
+				.andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+		server.expect(requestTo("https://api.openf1.org/v1/sessions?year=2026&meeting_key=1308"))
+				.andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+		assertThat(retriever.getMeetings(2026)).isEmpty();
+		assertThat(retriever.getSessionsByMeeting(2026, 1308L)).isEmpty();
+		server.verify();
+	}
+
+	@Test
+	void fetchBuildsThePathFromTheStreamId() {
+		server.expect(requestTo("https://api.openf1.org/v1/race_control?session_key=9094"))
+				.andExpect(method(HttpMethod.GET))
+				.andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+		assertThat(retriever.fetch(StreamType.RACE_CONTROL, 9094L)).isEmpty();
+		server.verify();
+	}
+
+	@Test
+	void fetchWindowAsksForTheHalfOpenSlice() {
+		server.expect(request -> assertThat(request.getURI().getQuery())
+						.isEqualTo("session_key=9094&date>=2023-05-28T13:00:00Z&date<2023-05-28T13:02:00Z"))
+				.andExpect(request -> assertThat(request.getURI().getPath()).isEqualTo("/v1/car_data"))
+				.andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+		OffsetDateTime from = OffsetDateTime.parse("2023-05-28T13:00:00Z");
+		assertThat(retriever.fetchWindow(StreamType.CAR_DATA, 9094L, from, from.plusMinutes(2))).isEmpty();
 		server.verify();
 	}
 
@@ -91,7 +127,7 @@ class ApiRetrieverTest {
 		server.expect(requestTo(INTERVALS_URL))
 				.andRespond(withStatus(HttpStatus.BAD_REQUEST));
 
-		assertThatThrownBy(() -> retriever.getIntervalHistoryBySession(9094L))
+		assertThatThrownBy(() -> retriever.fetch(StreamType.INTERVALS, 9094L))
 				.isInstanceOf(HttpClientErrorException.BadRequest.class);
 		server.verify();
 	}

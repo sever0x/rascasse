@@ -5,7 +5,7 @@ import io.github.sever0x.rascasse.event.RawEvent;
 import io.github.sever0x.rascasse.event.Topics;
 import io.github.sever0x.rascasse.processor.properties.ProcessorProperties;
 import io.github.sever0x.rascasse.processor.serde.ProcessorSerdes;
-import io.github.sever0x.rascasse.processor.session.QualifyingRules;
+import io.github.sever0x.rascasse.processor.session.QualifyingRegulations;
 import org.apache.kafka.common.serialization.Serde;
 import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.streams.StreamsBuilder;
@@ -27,8 +27,8 @@ import java.util.Map;
  *   <li>the feed - {@link FeedMapper} on each of {@code race_control}, {@code overtakes},
  *       {@code team_radio} and {@code stints}, each with its own sink on {@code session.feed};</li>
  *   <li>the session - {@link SessionProcessor} over the {@code session-state} store, fed by
- *       {@code race_control}, {@code weather}, {@code session-laps} and the standings before the
- *       session, out to {@code session.state};</li>
+ *       {@code sessions}, {@code race_control}, {@code weather}, {@code session-laps} and the standings
+ *       before the session, out to {@code session.state};</li>
  *   <li>the results - {@link ResultsProcessor} over the {@code session-results} store, fed by the
  *       streams replay sends after the timeline, out to {@code session.results}.</li>
  * </ul>
@@ -46,10 +46,10 @@ public final class SessionTopology {
 	private static final int SESSION_PARTITIONS = 1;
 
 	/**
-	 * The streams the session folds besides race control and its own laps. The standings before the
-	 * session are session-keyed on one partition, like weather, so they join the session's one task.
+	 * The streams the session folds besides race control and its own laps. All are session-keyed on one
+	 * partition, so they join the session's one task.
 	 */
-	private static final List<StreamType> SESSION_INPUTS = List.of(StreamType.WEATHER, StreamType.CHAMPIONSHIP_DRIVERS_BEFORE,
+	private static final List<StreamType> SESSION_INPUTS = List.of(StreamType.SESSIONS, StreamType.WEATHER, StreamType.CHAMPIONSHIP_DRIVERS_BEFORE,
 			StreamType.CHAMPIONSHIP_TEAMS_BEFORE);
 
 	/** The streams replay sends once the timeline has run out, besides the classification. */
@@ -70,12 +70,12 @@ public final class SessionTopology {
 						.withNumberOfPartitions(SESSION_PARTITIONS));
 
 		builder.addStateStore(storeBuilder(SessionProcessor.STORE_NAME, ProcessorSerdes.sessionStoreValue(), properties));
-		QualifyingRules rules = properties.getQualifying().toRules();
+		QualifyingRegulations regulations = properties.getQualifying().toRegulations();
 		KStream<String, RawEvent> session = sources.stream(StreamType.RACE_CONTROL).merge(sessionLaps);
 		for (StreamType input : SESSION_INPUTS) {
 			session = session.merge(sources.stream(input));
 		}
-		session.process(() -> new SessionProcessor(rules), SessionProcessor.STORE_NAME)
+		session.process(() -> new SessionProcessor(regulations), SessionProcessor.STORE_NAME)
 				.to(Topics.SESSION_STATE, Produced.with(Serdes.String(), ProcessorSerdes.sessionState()));
 
 		builder.addStateStore(storeBuilder(LapProgressProcessor.STORE_NAME, ProcessorSerdes.lapProgressValue(), properties));

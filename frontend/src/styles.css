@@ -499,6 +499,14 @@ input {
 	overscroll-behavior: contain;
 }
 
+.picker-year-label {
+	padding: 0.5rem 0.8rem 0.2rem;
+	font-size: 1rem;
+	font-style: italic;
+	font-weight: 900;
+	letter-spacing: 0.04em;
+}
+
 .picker-group-label {
 	position: sticky;
 	top: 0;
@@ -552,7 +560,7 @@ input {
 	display: inline-grid;
 	flex: none;
 	place-items: center;
-	width: 20px;
+	width: 24px;
 	height: 18px;
 	background: var(--panel-3);
 	color: var(--text);
@@ -566,7 +574,8 @@ input {
 	color: #fff;
 }
 
-.type-q {
+.type-q,
+.type-sq {
 	background: var(--purple);
 	color: #fff;
 }

@@ -32,6 +32,7 @@ import java.util.stream.Collectors;
 public enum StreamType {
 	// id                  partitionKey     timestampField  chunked  role               release
 	DRIVERS             ("drivers",              PartKey.SESSION, null,         false, Role.STATIC,       Release.BEFORE_TIMELINE),
+	SESSIONS            ("sessions",             PartKey.SESSION, null,         false, Role.STATIC,       Release.BEFORE_TIMELINE),
 	WEATHER             ("weather",              PartKey.SESSION, "date",       false, Role.TIMESERIES,   Release.TIMELINE),
 	RACE_CONTROL        ("race_control",         PartKey.SESSION, "date",       false, Role.TIMESERIES,   Release.TIMELINE),
 	POSITION            ("position",             PartKey.DRIVER,  "date",       false, Role.TIMESERIES,   Release.TIMELINE),

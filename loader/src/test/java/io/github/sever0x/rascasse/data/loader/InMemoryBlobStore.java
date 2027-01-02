@@ -44,6 +44,10 @@ final class InMemoryBlobStore implements BlobStore {
 		return objects.containsKey(bucket + "/" + key);
 	}
 
+	void delete(String bucket, String key) {
+		objects.remove(bucket + "/" + key);
+	}
+
 	@Override
 	public List<String> list(String bucket, String prefix) {
 		String bucketPrefix = bucket + "/";

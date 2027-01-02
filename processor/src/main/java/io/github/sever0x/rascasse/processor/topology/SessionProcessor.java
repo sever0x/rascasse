@@ -5,7 +5,7 @@ import io.github.sever0x.rascasse.event.RawEvent;
 import io.github.sever0x.rascasse.event.SessionState;
 import io.github.sever0x.rascasse.processor.session.LapHistory;
 import io.github.sever0x.rascasse.processor.session.ParsedControl;
-import io.github.sever0x.rascasse.processor.session.QualifyingRules;
+import io.github.sever0x.rascasse.processor.session.QualifyingRegulations;
 import io.github.sever0x.rascasse.processor.session.RaceControlParser;
 import io.github.sever0x.rascasse.processor.session.SessionFacts;
 import io.github.sever0x.rascasse.processor.session.SessionStoreValue;
@@ -25,7 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Folds {@code race_control}, {@code weather}, {@code session-laps} and the standings before the session
+ * Folds {@code sessions}, {@code race_control}, {@code weather}, {@code session-laps} and the standings before the session
  * ({@code championship_drivers_before}, {@code championship_teams_before}) into the {@code session-state}
  * store and forwards the session's {@link SessionState} under the session key, at most one per record
  * read.
@@ -56,13 +56,13 @@ public class SessionProcessor implements Processor<String, RawEvent, String, Ses
 
 	private static final Logger LOG = LoggerFactory.getLogger(SessionProcessor.class);
 
-	private final QualifyingRules rules;
+	private final QualifyingRegulations regulations;
 
 	private KeyValueStore<String, SessionStoreValue> store;
 	private ProcessorContext<String, SessionState> context;
 
-	public SessionProcessor(QualifyingRules rules) {
-		this.rules = rules;
+	public SessionProcessor(QualifyingRegulations regulations) {
+		this.regulations = regulations;
 	}
 
 	@Override
@@ -93,6 +93,7 @@ public class SessionProcessor implements Processor<String, RawEvent, String, Ses
 
 		SessionStoreValue updated = switch (event.type()) {
 			case "race_control" -> applyControl(session, event);
+			case "sessions" -> applySession(session, event);
 			case "weather" -> applyWeather(session, event);
 			case "laps" -> applyLap(session, event);
 			case "championship_drivers_before", "championship_teams_before" -> applyStandingBefore(session, event);
@@ -117,7 +118,9 @@ public class SessionProcessor implements Processor<String, RawEvent, String, Ses
 			return session;
 		}
 		ParsedControl control = RaceControlParser.parse(event.payload());
-		SessionFacts facts = factsOf(session).onControl(control, event.eventTime(), rules);
+		SessionFacts held = factsOf(session);
+		SessionFacts facts = held.onControl(control, event.eventTime(), held.rules(regulations));
+		warnIfNoRules(event.sessionKey(), held, facts);
 		Integer driver = control.driver();
 		Long deletedMillis = control.deletedLapMillis();
 		if (control.kind() == FeedKind.LAP_DELETED && driver != null && deletedMillis != null) {
@@ -129,6 +132,32 @@ public class SessionProcessor implements Processor<String, RawEvent, String, Ses
 			facts = facts.withHistory(driver, marked);
 		}
 		return session.folded(facts, event.eventTime()).withControlAt(event.eventTime());
+	}
+
+	/** The record that names the session. No watermark: a run sends one, and a repeat changes nothing. */
+	private SessionStoreValue applySession(SessionStoreValue session, RawEvent event) {
+		Integer year = Payloads.intField(event.payload(), "year");
+		String name = Payloads.stringField(event.payload(), "session_name");
+		if (year == null || name == null) {
+			LOG.warn("sessions record for session {} carries no year or no name this build can read, dropped", event.sessionKey());
+			return session;
+		}
+		SessionFacts held = factsOf(session);
+		SessionFacts facts = held.onSession(year, name, regulations);
+		warnIfNoRules(event.sessionKey(), held, facts);
+		return session.folded(facts, event.eventTime());
+	}
+
+	/** Warns when a qualifying turns out to have no rules, and not again for the rest of the session. */
+	private void warnIfNoRules(long sessionKey, SessionFacts before, SessionFacts after) {
+		if (lacksRules(after) && !lacksRules(before)) {
+			LOG.warn("No qualifying rules for session {} '{}' of {}: it runs with no part clock and no knock-out zone",
+					sessionKey, after.sessionName(), after.year());
+		}
+	}
+
+	private boolean lacksRules(SessionFacts facts) {
+		return facts.qualifyingPart() != null && facts.rules(regulations) == null;
 	}
 
 	private SessionStoreValue applyWeather(SessionStoreValue session, RawEvent event) {

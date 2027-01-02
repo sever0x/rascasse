@@ -147,11 +147,14 @@ Every service serves `/actuator/health` and `/actuator/prometheus`.
 ./mvnw -pl loader spring-boot:run
 ```
 
-It is gated by `loader.autorun` (default `true`) and restricted by `ingestion.meeting-key`, which
-ships set to `1210` - the 2023 Monaco Grand Prix, five sessions. Unset it to ingest the whole 2023
-season, and expect it to take hours: all API traffic goes through a single client capped at 30
-requests a minute, and `car_data` and `location` are paged by slicing the timeline into two-minute
-windows.
+It is gated by `loader.autorun` (default `true`) and restricted by `ingestion.year` and
+`ingestion.meeting-keys`, which ship set to `2023` and `1210` - the 2023 Monaco Grand Prix, five
+sessions. OpenF1 has data from 2023 on. An empty `--ingestion.meeting-keys=` asks for the whole
+season. Expect that to take hours: all API traffic goes through a single client capped at 30 requests
+a minute, and `car_data` and `location` are paged by slicing the timeline into two-minute windows.
+
+The loader leaves out cancelled sessions, testing days and a session that ended less than six hours
+ago (`ingestion.settle-time`). Run it again later for that one.
 
 The championship standings before a session are derived, not downloaded. A separate run writes them
 into an archive already on disk:
@@ -161,6 +164,11 @@ into an archive already on disk:
 ```
 
 `loader.autorun=false` keeps the run off the API.
+
+Two more runs bring an archive of an older loader up to date. They start no download of their own:
+`--loader.backfill.sessions=true` adds the `sessions` stream, one request per session, and
+`--loader.backfill.race-grid=true` copies the starting grid of each race and sprint from its
+qualifying.
 
 Layout:
 
@@ -177,8 +185,9 @@ blob-store/f1-telemetry-raw/
 
 What one race holds, taking session 9094 as the example: `car_data` 531 120 records, `location`
 542 720, `intervals` 30 074, `laps` 1 516, `position` 300, `race_control` 244, `team_radio` 195,
-`weather` 176, `overtakes` 146, `stints` 57. OpenF1 returned nothing for `pit` and `starting_grid` in
-2023, so those two files are empty. Pit stops come from `stints` instead.
+`weather` 176, `overtakes` 146, `stints` 57. OpenF1 returned nothing for `pit`, so the manifest
+lists it with no records and no file. Pit stops come from `stints` instead. The starting grid of a
+race comes from its qualifying: OpenF1 has none under the key of the race.
 
 ## Configuration worth knowing
 
@@ -189,7 +198,7 @@ What one race holds, taking session 9094 as the example: `car_data` 531 120 reco
 | `--replay.autorun=true` | broadcast on boot instead of waiting for the REST trigger |
 | `--replay.sink=console` | print records instead of producing them |
 | `--replay.telemetry=true` | also send `car_data` and `location`. Kafka keeps them for 6 hours |
-| `--ingestion.meeting-key=1210` | which Grand Prix weekend the loader ingests |
+| `--ingestion.year=2026` `--ingestion.meeting-keys=1308` | the season and the Grand Prix weekends the loader ingests |
 | `--blob-store.local.root-directory=<path>` | run from somewhere other than the repository root |
 | `--processor.store-type=rocksdb` | state on disk instead of in memory |
 
@@ -221,7 +230,7 @@ Built and working: the ingest, the replay, the processor with both branches, the
 stream, the dashboard with its movable blocks, and the metrics. One `replay` instance, one
 `processor`, one `serving`, all on the host.
 
-Not built: the track map, telemetry charts, the 2026 season, containers for the services, an
+Not built: the track map, telemetry charts, containers for the services, an
 S3-backed `BlobStore` (the interface is there, only the local implementation exists), liveness and
 readiness probe groups, a distributed broadcast lock, OpenTelemetry tracing, Kubernetes, AWS. A
 second `serving` replica is not supported: the SSE fan-out happens in process while all replicas share

@@ -75,6 +75,7 @@ class ProcessorTopologyIT {
 					new NewTopic(StreamType.LAPS.topic(), 20, (short) 1),
 					new NewTopic(StreamType.STINTS.topic(), 20, (short) 1),
 					new NewTopic(StreamType.DRIVERS.topic(), 1, (short) 1),
+					new NewTopic(StreamType.SESSIONS.topic(), 1, (short) 1),
 					new NewTopic(StreamType.RACE_CONTROL.topic(), 1, (short) 1),
 					new NewTopic(StreamType.WEATHER.topic(), 1, (short) 1),
 					new NewTopic(StreamType.OVERTAKES.topic(), 1, (short) 1),

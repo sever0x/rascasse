@@ -11,6 +11,9 @@ import io.github.sever0x.rascasse.event.SessionState;
 import io.github.sever0x.rascasse.event.TrackFlag;
 import org.apache.kafka.streams.test.TestRecord;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -34,6 +37,7 @@ import static org.assertj.core.api.Assertions.within;
 class SessionProcessorGoldenTest {
 
 	private static final Instant RUN = Instant.parse("2026-09-30T10:00:00Z");
+	private static final Map<Long, String> SESSION_NAMES = Map.of(9087L, "Practice 1", 9090L, "Qualifying", 9094L, "Race");
 	private static final Set<StreamType> SESSION_STREAMS = EnumSet.of(StreamType.RACE_CONTROL, StreamType.WEATHER, StreamType.LAPS);
 	private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
@@ -44,6 +48,7 @@ class SessionProcessorGoldenTest {
 	private static List<Step> play(long sessionKey, Instant sessionStart) {
 		List<Step> steps = new ArrayList<>();
 		try (ProcessorDriver driver = new ProcessorDriver()) {
+			driver.pipe(session(sessionKey, sessionStart, 2023, SESSION_NAMES.get(sessionKey)));
 			for (RawEvent event : FixtureRace.events(sessionKey, RUN, sessionStart, SESSION_STREAMS)) {
 				driver.pipe(event);
 				steps.add(new Step(event, driver.states()));
@@ -147,6 +152,56 @@ class SessionProcessorGoldenTest {
 		assertThat(q2.knockoutFrom()).isEqualTo(11);
 		assertThat(q2.eliminatedFrom()).isEqualTo(16);
 		assertThat(stateAt(qualifying, Instant.parse("2023-05-27T14:06:51Z")).trackFlag()).isEqualTo(TrackFlag.RED);
+	}
+
+	/** Race control is read first here, as it can be on a broker: the two are different topics. */
+	@Test
+	void aSessionsRecordAfterTheStartOfThePartMovesTheVersionOnce() {
+		Instant start = Instant.parse("2023-05-27T14:00:00Z");
+		try (ProcessorDriver driver = new ProcessorDriver()) {
+			driver.pipe(partStarted(start));
+			SessionState byDefault = lastOf(driver.stateValues());
+			assertThat(byDefault.knockoutFrom()).as("the latest regulation").isEqualTo(17);
+
+			driver.pipe(session(9090, start, 2023, "Sprint Qualifying"));
+			driver.pipe(session(9090, start, 2023, "Sprint Qualifying"));
+
+			assertThat(driver.stateValues()).hasSize(2).allSatisfy(state -> {
+				assertThat(state.version()).isEqualTo(byDefault.version() + 1);
+				assertThat(state.partClock()).isEqualTo(new PartClock(720, 720, start));
+				assertThat(state.knockoutFrom()).isEqualTo(16);
+			});
+		}
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void aQualifyingWithNoRulesIsWarnedAboutOnceAndARaceNever(CapturedOutput output) {
+		Instant start = Instant.parse("2023-05-27T14:00:00Z");
+		try (ProcessorDriver driver = new ProcessorDriver()) {
+			driver.pipe(session(9094, start, 2023, "Race"));
+			driver.pipe(raceControl(start, "YELLOW", 4));
+			assertThat(output).doesNotContain("No qualifying rules");
+
+			driver.pipe(session(9090, start, 2023, "Shootout"));
+			driver.pipe(partStarted(start));
+			driver.pipe(partStarted(start.plusSeconds(1)));
+			driver.pipe(session(9090, start, 2023, "Shootout"));
+		}
+		assertThat(output).containsOnlyOnce("No qualifying rules for session 9090 'Shootout' of 2023");
+	}
+
+	@Test
+	void aSessionsRecordAloneWritesNothingAndOneWithoutAYearIsDropped() {
+		Instant start = Instant.parse("2023-05-27T14:00:00Z");
+		try (ProcessorDriver driver = new ProcessorDriver()) {
+			driver.pipe(RawEvent.of(9090, RUN, StreamType.SESSIONS, start, MAPPER.createObjectNode().put("session_name", "Qualifying")));
+			driver.pipe(session(9090, start, 2023, "Qualifying"));
+			assertThat(driver.stateValues()).isEmpty();
+
+			driver.pipe(partStarted(start));
+			assertThat(lastOf(driver.stateValues()).knockoutFrom()).isEqualTo(16);
+		}
 	}
 
 	@Test
@@ -273,6 +328,15 @@ class SessionProcessorGoldenTest {
 	private static String lapText(double seconds) {
 		long millis = Math.round(seconds * 1000);
 		return String.format("%d:%02d.%03d", millis / 60_000, millis / 1000 % 60, millis % 1000);
+	}
+
+	private static RawEvent session(long sessionKey, Instant start, int year, String name) {
+		return RawEvent.of(sessionKey, RUN, StreamType.SESSIONS, start, MAPPER.createObjectNode().put("year", year).put("session_name", name));
+	}
+
+	private static RawEvent partStarted(Instant at) {
+		return RawEvent.of(9090, RUN, StreamType.RACE_CONTROL, at, MAPPER.createObjectNode().put("category", "SessionStatus")
+				.put("message", "SESSION STARTED").put("qualifying_phase", 1));
 	}
 
 	private static RawEvent raceControl(Instant at, String flag, int sector) {

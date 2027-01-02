@@ -49,9 +49,9 @@ public class StorageKeyBuilder {
 		return "index/sessions.json";
 	}
 
-	// .lock  (at the bucket root - marks the entire ingestion complete)
-	public String bucketLockKey() {
-		return ".lock";
+	// year=2023/.lock  (marks every meeting of one year fully ingested)
+	public String yearLockKey(int year) {
+		return "year=%d/.lock".formatted(year);
 	}
 
 	// year=.../meeting=.../.lock  (marks one meeting fully ingested)
