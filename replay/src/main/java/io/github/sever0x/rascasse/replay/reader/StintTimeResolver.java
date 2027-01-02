@@ -136,6 +136,7 @@ public class StintTimeResolver {
 	 * {@code nextLapNamed} - another stint names it, in a session where {@code lap_start} is the out-lap -
 	 * and the lap after that one is no out-lap, so there is one stop for the two stints. The tyres of this
 	 * stint were then fitted without a stop, as at the suspended start of Sepang 2026.
+	 * Without a record of {@code lapStart} itself the rule does not apply.
 	 *
 	 * <p>When the driver has no lap after {@code lapStart}, the car came in and did not go out again, so
 	 * the first lap is the one never driven. When neither lap is an out-lap, no car went through the pit
@@ -154,7 +155,7 @@ public class StintTimeResolver {
 			return new FirstLap(lapStart, true);
 		}
 		Lap afterNext = driverLaps.get(lapStart + 2);
-		boolean nextIsOfAnotherStint = nextLapNamed && isOutLap(next) && afterNext != null && !afterNext.outLap();
+		boolean nextIsOfAnotherStint = nextLapNamed && isOutLap(next) && !isOutLap(afterNext);
 		if (named != null && !taken && nextIsOfAnotherStint) {
 			return new FirstLap(lapStart, false);
 		}

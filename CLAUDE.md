@@ -309,8 +309,10 @@ deliberately shaped like S3 (bucket + key) so `LocalBlobStore` can be swapped fo
   `lap_start + 1` that `laps.is_pit_out_lap` flags. After stops on two laps in a row both are flagged,
   and one out-lap goes to one stint. Where `lap_start` names the out-lap in most stints of the session, an
   out-lap that the next stint names belongs to that one, unless the lap after it is an out-lap too. The stint
-  before then had no stop (Sepang 2026). Read `stintFirstLap`, never `lap_start`, downstream.
-- `stintPitStop` is `false` when neither `lap_start` nor the lap after it is an out-lap. OpenF1 then
+  before then had no stop (Sepang 2026). Two stints of one driver with the same `lap_start` still give one
+  `PIT_STOP` too many (cars 11 and 81 there). Read `stintFirstLap`, never `lap_start`, downstream.
+- `stintPitStop` is `false` when neither `lap_start` nor the lap after it is an out-lap, or when the
+  out-lap after `lap_start` belongs to the next stint. In the first case OpenF1
   split a stint where no car went through the pit lane (the suspended starts of Spa 2025 and the Miami
   sprint 2025), and `FeedMapper` writes no `PIT_STOP` for it. A red flag is not this case: OpenF1 flags
   the laps out of the pit lane after it as out-laps. `null` (no laps on record, or an older record)

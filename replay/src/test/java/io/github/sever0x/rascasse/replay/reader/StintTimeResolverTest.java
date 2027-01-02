@@ -265,6 +265,38 @@ class StintTimeResolverTest {
 	}
 
 	@Test
+	void anOutLapGoesToTheStintThatNamesItWhenTheDriverStopsOnThatLap() throws IOException {
+		// As above, but the car retires on the out-lap: no lap follows it.
+		stubLaps(
+				lap(5, 2, "2026-10-04T08:35:32.315000+00:00", 239.8),
+				outLap(5, 3, "2026-10-04T08:39:32.286000+00:00", 114.5),
+				outLap(1, 10, "2026-10-04T08:53:00.000000+00:00", 110.2),
+				lap(1, 11, "2026-10-04T08:54:50.200000+00:00", 100.0));
+		stubStints(stint(5, 2, 2, "INTERMEDIATE"), stint(5, 3, 3, "SOFT"), stint(1, 2, 10, "HARD"));
+
+		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY, RUN_ID);
+
+		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(2, 3, 10);
+		assertThat(events).extracting(RawEvent::stintPitStop).containsExactly(false, true, true);
+	}
+
+	@Test
+	void twoOutLapsInARowStayTwoStopsWhereLapStartNamesTheOutLap() throws IOException {
+		// Drivers 3 and 4 show that lap_start names the out-lap. For driver 1 it is the in-lap.
+		stubLaps(
+				lap(1, 57, "2026-06-07T14:00:00Z", 80), outLap(1, 58, "2026-06-07T14:01:20Z", 80),
+				outLap(1, 59, "2026-06-07T14:02:40Z", 80), lap(1, 60, "2026-06-07T14:04:00Z", 80),
+				outLap(3, 70, "2026-06-07T14:20:00Z", 80), lap(3, 71, "2026-06-07T14:21:20Z", 80),
+				outLap(4, 70, "2026-06-07T14:20:01Z", 80), lap(4, 71, "2026-06-07T14:21:21Z", 80));
+		stubStints(stint(1, 2, 57, "HARD"), stint(1, 3, 58, "WET"), stint(3, 2, 70, "HARD"), stint(4, 2, 70, "HARD"));
+
+		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY, RUN_ID);
+
+		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(58, 59, 70, 70);
+		assertThat(events).extracting(RawEvent::stintPitStop).containsOnly(true);
+	}
+
+	@Test
 	void aStintWithNoOutLapStartsOnLapStartAndIsNoPitStop() throws IOException {
 		// Spa 2025, driver 1: OpenF1 splits the first stint at the suspended start. Neither lap is an
 		// out-lap, and OpenF1 records no pit stop until lap 12.
