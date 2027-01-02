@@ -13,8 +13,10 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -52,7 +54,10 @@ public class StintTimeResolver {
 		Map<String, Integer> previousFirstLap = new HashMap<>();
 
 		List<RawEvent> events = new ArrayList<>();
-		for (JsonNode node : stintsInOrder(stints)) {
+		List<JsonNode> ordered = stintsInOrder(stints);
+		Map<String, Set<Integer>> lapStarts = lapStarts(ordered);
+		boolean lapStartIsOutLap = lapStartIsOutLap(lapStarts, lapTable);
+		for (JsonNode node : ordered) {
 			String driver = text(node, StreamType.STINTS.partitionKey().field());
 			Integer lapStart = intValue(node, "lap_start");
 			if (driver == null || lapStart == null) {
@@ -62,7 +67,8 @@ public class StintTimeResolver {
 			Map<Integer, Lap> driverLaps = lapTable.getOrDefault(driver, Map.of());
 			Integer stintNumber = intValue(node, "stint_number");
 			FirstLap first = stintNumber != null && stintNumber > 1
-					? firstLap(driverLaps, lapStart, previousFirstLap.get(driver))
+					? firstLap(driverLaps, lapStart, previousFirstLap.get(driver),
+							lapStartIsOutLap && lapStarts.get(driver).contains(lapStart + 1))
 					: new FirstLap(lapStart, null);
 			previousFirstLap.put(driver, first.lap());
 			events.add(RawEvent.ofStint(sessionKey, runId, startOf(driverLaps, first.lap(), sessionStart), node,
@@ -70,6 +76,40 @@ public class StintTimeResolver {
 		}
 		events.sort(Comparator.comparing(RawEvent::eventTime));
 		return events;
+	}
+
+	/** {@code driver_number -> lap_start of each stint}. */
+	private Map<String, Set<Integer>> lapStarts(List<JsonNode> stints) {
+		Map<String, Set<Integer>> lapStarts = new HashMap<>();
+		for (JsonNode node : stints) {
+			String driver = text(node, StreamType.STINTS.partitionKey().field());
+			Integer lapStart = intValue(node, "lap_start");
+			if (driver != null && lapStart != null) {
+				lapStarts.computeIfAbsent(driver, key -> new HashSet<>()).add(lapStart);
+			}
+		}
+		return lapStarts;
+	}
+
+	/**
+	 * Whether {@code lap_start} names the out-lap in this session: more stints have the flag on that lap
+	 * than on the lap after it.
+	 */
+	private static boolean lapStartIsOutLap(Map<String, Set<Integer>> lapStarts, Map<String, Map<Integer, Lap>> lapTable) {
+		int onLapStart = 0;
+		int onLapAfter = 0;
+		for (Map.Entry<String, Set<Integer>> driver : lapStarts.entrySet()) {
+			Map<Integer, Lap> laps = lapTable.getOrDefault(driver.getKey(), Map.of());
+			for (int lapStart : driver.getValue()) {
+				onLapStart += isOutLap(laps.get(lapStart)) ? 1 : 0;
+				onLapAfter += isOutLap(laps.get(lapStart + 1)) ? 1 : 0;
+			}
+		}
+		return onLapStart > onLapAfter;
+	}
+
+	private static boolean isOutLap(@Nullable Lap lap) {
+		return lap != null && lap.outLap();
 	}
 
 	/** Every stint by its number, because the first lap of one depends on the first lap of the one before. */
@@ -92,6 +132,12 @@ public class StintTimeResolver {
 	 * stint, so {@code lapStart} is passed over if the previous stint began on it - then the lap after it
 	 * is the first, flagged or not.
 	 *
+	 * <p>The lap after {@code lapStart} can be the out-lap of the next stint instead. That holds when
+	 * {@code nextLapNamed} - another stint names it, in a session where {@code lap_start} is the out-lap -
+	 * and the lap after that one is no out-lap, so there is one stop for the two stints. The tyres of this
+	 * stint were then fitted without a stop, as at the suspended start of Sepang 2026.
+	 * Without a record of {@code lapStart} itself the rule does not apply.
+	 *
 	 * <p>When the driver has no lap after {@code lapStart}, the car came in and did not go out again, so
 	 * the first lap is the one never driven. When neither lap is an out-lap, no car went through the pit
 	 * lane: OpenF1 split the stint at a suspended start (Spa 2025, the Miami sprint 2025) and records no
@@ -100,12 +146,18 @@ public class StintTimeResolver {
 	 *
 	 * <p>With neither lap on record, nothing tells whether the car stopped, and the pit stop is unknown.
 	 */
-	private static FirstLap firstLap(Map<Integer, Lap> driverLaps, int lapStart, @Nullable Integer previousFirstLap) {
+	private static FirstLap firstLap(Map<Integer, Lap> driverLaps, int lapStart, @Nullable Integer previousFirstLap,
+			boolean nextLapNamed) {
 		Lap named = driverLaps.get(lapStart);
 		Lap next = driverLaps.get(lapStart + 1);
 		boolean taken = previousFirstLap != null && previousFirstLap == lapStart;
 		if (named != null && named.outLap() && !taken) {
 			return new FirstLap(lapStart, true);
+		}
+		Lap afterNext = driverLaps.get(lapStart + 2);
+		boolean nextIsOfAnotherStint = nextLapNamed && isOutLap(next) && !isOutLap(afterNext);
+		if (named != null && !taken && nextIsOfAnotherStint) {
+			return new FirstLap(lapStart, false);
 		}
 		boolean cameInForGood = named != null && next == null;
 		if (taken || cameInForGood || next != null && next.outLap()) {

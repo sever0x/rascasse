@@ -27,7 +27,8 @@ import java.util.Objects;
  *   <li>{@code stintPitStop} - only on a later {@code stints} record: whether the car went through the
  *       pit lane for the stint. {@code false} when neither {@code lap_start} nor the lap after it is an
  *       out-lap: OpenF1 then split a stint where no car stopped, as at the suspended starts of Spa 2025
- *       and the Miami sprint 2025. {@code null} when replay could not tell - no laps for the driver, the
+ *       and the Miami sprint 2025. Also {@code false} when the out-lap after {@code lap_start} belongs
+ *       to the next stint, as at the suspended start of Sepang 2026. {@code null} when replay could not tell - no laps for the driver, the
  *       first stint, a record written before the field - and absent from the JSON then.</li>
  * </ul>
  *

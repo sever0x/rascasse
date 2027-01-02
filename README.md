@@ -230,7 +230,7 @@ Built and working: the ingest, the replay, the processor with both branches, the
 stream, the dashboard with its movable blocks, and the metrics. One `replay` instance, one
 `processor`, one `serving`, all on the host.
 
-Not built: the track map, telemetry charts, the 2026 season, containers for the services, an
+Not built: the track map, telemetry charts, containers for the services, an
 S3-backed `BlobStore` (the interface is there, only the local implementation exists), liveness and
 readiness probe groups, a distributed broadcast lock, OpenTelemetry tracing, Kubernetes, AWS. A
 second `serving` replica is not supported: the SSE fan-out happens in process while all replicas share
