@@ -246,6 +246,25 @@ class StintTimeResolverTest {
 	}
 
 	@Test
+	void anOutLapGoesToTheStintThatNamesItWhenTheStintBeforeHasNone() throws IOException {
+		// Sepang 2026, driver 5: new tyres at the suspended start (lap 2), one stop (out-lap 3). The stop
+		// of driver 1 shows that lap_start names the out-lap in this session.
+		stubLaps(
+				lap(5, 1, "2026-10-04T08:33:00.114000+00:00", 152.2),
+				lap(5, 2, "2026-10-04T08:35:32.315000+00:00", 239.8),
+				outLap(5, 3, "2026-10-04T08:39:32.286000+00:00", 114.5),
+				lap(5, 4, "2026-10-04T08:41:26.836000+00:00", 110.2),
+				outLap(1, 10, "2026-10-04T08:53:00.000000+00:00", 110.2),
+				lap(1, 11, "2026-10-04T08:54:50.200000+00:00", 100.0));
+		stubStints(stint(5, 2, 2, "INTERMEDIATE"), stint(5, 3, 3, "SOFT"), stint(1, 2, 10, "HARD"));
+
+		List<RawEvent> events = resolver.resolve(stints(), laps(), SESSION_START, SESSION_KEY, RUN_ID);
+
+		assertThat(events).extracting(RawEvent::stintFirstLap).containsExactly(2, 3, 10);
+		assertThat(events).extracting(RawEvent::stintPitStop).containsExactly(false, true, true);
+	}
+
+	@Test
 	void aStintWithNoOutLapStartsOnLapStartAndIsNoPitStop() throws IOException {
 		// Spa 2025, driver 1: OpenF1 splits the first stint at the suspended start. Neither lap is an
 		// out-lap, and OpenF1 records no pit stop until lap 12.
