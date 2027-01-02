@@ -2,8 +2,9 @@ import {describe, it, expect, vi, beforeEach} from 'vitest';
 import {fireEvent, render, screen, within} from '@testing-library/react';
 import SessionPicker from './SessionPicker.jsx';
 
-function summary(sessionKey, country, sessionName, sessionType, dateStart) {
-	return {sessionKey, year: 2023, country, circuit: `${country} circuit`, sessionName, sessionType, dateStart, dateEnd: dateStart};
+function summary(sessionKey, country, sessionName, sessionType, dateStart, circuit = `${country} circuit`) {
+	const year = Number(dateStart.slice(0, 4));
+	return {sessionKey, year, country, circuit, sessionName, sessionType, dateStart, dateEnd: dateStart};
 }
 
 const SESSIONS = [
@@ -34,11 +35,100 @@ describe('SessionPicker', () => {
 		open();
 
 		await vi.waitFor(() => expect(options()).toHaveLength(4));
-		const monaco = screen.getByRole('group', {name: '2023 Monaco'});
+		const monaco = screen.getByRole('group', {name: '2023 Monaco · Monaco circuit'});
 		expect(within(monaco).getAllByRole('option').map(option => option.textContent)).toEqual([
-			'PPractice 126 May', 'QQualifying27 May', 'RRace28 May'
+			'RRace28 May', 'QQualifying27 May', 'PPractice 126 May'
 		]);
-		expect(screen.getByRole('group', {name: '2023 Spain'})).not.toBeNull();
+		expect(screen.getByRole('group', {name: '2023 Spain · Spain circuit'})).not.toBeNull();
+	});
+
+	// OpenF1 gives a sprint the type of a race and a sprint qualifying the type of a qualifying.
+	it('tagsSprintAsSAndSprintQualifyingAsSQ', async () => {
+		answer([
+			summary(11383, 'Singapore', 'Sprint', 'Race', '2026-10-10T09:00:00Z'),
+			summary(11379, 'Singapore', 'Sprint Qualifying', 'Qualifying', '2026-10-09T12:30:00Z'),
+			summary(11384, 'Singapore', 'Qualifying', 'Qualifying', '2026-10-10T13:00:00Z'),
+			summary(11388, 'Singapore', 'Race', 'Race', '2026-10-11T12:00:00Z')
+		]);
+		render(<SessionPicker session={null} onChange={() => {}}/>);
+		open();
+		await vi.waitFor(() => expect(options()).toHaveLength(4));
+
+		const tags = options().map(option => {
+			const tag = option.querySelector('.type-tag');
+			return [option.querySelector('.picker-option-name').textContent, tag.textContent, tag.className];
+		});
+
+		expect(tags).toEqual([
+			['Race', 'R', 'type-tag type-r'],
+			['Qualifying', 'Q', 'type-tag type-q'],
+			['Sprint', 'S', 'type-tag type-s'],
+			['Sprint Qualifying', 'SQ', 'type-tag type-sq']
+		]);
+	});
+
+	it('listsNewestFirstWithYearHeadings', async () => {
+		answer([
+			...SESSIONS,
+			summary(11299, 'Monaco', 'Race', 'Race', '2026-06-07T13:00:00Z'),
+			summary(11731, 'Bahrain', 'Race', 'Race', '2026-10-04T07:00:00Z')
+		]);
+		const {container} = render(<SessionPicker session={null} onChange={() => {}}/>);
+		open();
+		await vi.waitFor(() => expect(options()).toHaveLength(6));
+
+		const lines = [...container.querySelectorAll('.picker-year-label, .picker-group-label, .picker-option')]
+			.map(line => line.textContent);
+
+		expect(lines).toEqual([
+			'2026',
+			'Bahrain · Bahrain circuit', 'RRace4 Oct',
+			'Monaco · Monaco circuit', 'RRace7 Jun',
+			'2023',
+			'Spain · Spain circuit', 'RRace4 Jun',
+			'Monaco · Monaco circuit', 'RRace28 May', 'QQualifying27 May', 'PPractice 126 May'
+		]);
+
+		// The filter hides the first meeting of each year: the heading moves to the next one.
+		fireEvent.change(filter(), {target: {value: 'monaco race'}});
+
+		expect(screen.getByRole('group', {name: '2026 Monaco · Monaco circuit'})).not.toBeNull();
+		expect(screen.getByRole('group', {name: '2023 Monaco · Monaco circuit'})).not.toBeNull();
+	});
+
+	it('aCircuitNamedAsItsCountryIsWrittenOnce', async () => {
+		answer([summary(11388, 'Singapore', 'Race', 'Race', '2026-10-11T12:00:00Z', 'Singapore')]);
+		render(<SessionPicker session={null} onChange={() => {}}/>);
+		open();
+		await vi.waitFor(() => expect(options()).toHaveLength(1));
+
+		expect(screen.getByRole('group', {name: '2026 Singapore'})).not.toBeNull();
+	});
+
+	// Spain holds two races in 2026, the United States three.
+	it('twoMeetingsOfOneCountryAndYearStayApart', async () => {
+		answer([
+			summary(11307, 'Spain', 'Race', 'Race', '2026-06-14T13:00:00Z', 'Catalunya'),
+			summary(11315, 'Austria', 'Race', 'Race', '2026-06-28T13:00:00Z', 'Spielberg'),
+			summary(11369, 'Spain', 'Race', 'Race', '2026-09-13T13:00:00Z', 'Madring')
+		]);
+		render(<SessionPicker session={null} onChange={() => {}}/>);
+		open();
+		await vi.waitFor(() => expect(options()).toHaveLength(3));
+
+		expect(screen.getAllByRole('group').map(group => group.querySelector('.picker-group-label').textContent))
+			.toEqual(['Spain · Madring', 'Austria · Spielberg', 'Spain · Catalunya']);
+	});
+
+	it('aSessionWithNoReadableDateGoesLastInItsYear', async () => {
+		answer([{...summary(1, 'Nowhere', 'Race', 'Race', '2026-01-01'), dateStart: null}, ...SESSIONS,
+			summary(11299, 'Monaco', 'Race', 'Race', '2026-06-07T13:00:00Z')]);
+		const {container} = render(<SessionPicker session={null} onChange={() => {}}/>);
+		open();
+		await vi.waitFor(() => expect(options()).toHaveLength(6));
+
+		expect(options()[1].textContent).toBe('RRace');
+		expect([...container.querySelectorAll('.picker-year-label')].map(label => label.textContent)).toEqual(['2026', '2023']);
 	});
 
 	it('clickingAnOptionReportsTheWholeSessionAndCloses', async () => {
@@ -80,7 +170,7 @@ describe('SessionPicker', () => {
 		expect(filter().getAttribute('aria-activedescendant')).toBe(options()[1].id);
 		fireEvent.keyDown(filter(), {key: 'Enter'});
 
-		expect(onChange).toHaveBeenCalledWith(SESSIONS[1]);
+		expect(onChange).toHaveBeenCalledWith(SESSIONS[2]);
 	});
 
 	it('escapeClosesWithoutPicking', async () => {

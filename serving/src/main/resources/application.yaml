@@ -56,10 +56,39 @@ serving:
     # How many of the latest feed events a snapshot carries.
     feed-snapshot-size: 100
   sessions:
-    # Planned race distance by session key. The data cannot give it: the highest lap number of the
-    # Monaco 2023 race is 79, a lapped car counted after the leader finished lap 78.
+    # Planned race distances. The data cannot give them: the highest lap number of the Monaco 2023
+    # race is 79, a lapped car counted after the leader finished lap 78.
     scheduled-laps:
-      "[9094]": 78
+      # By circuit, as OpenF1 spells circuit_short_name, then by session name: the distances of 2026.
+      # A session of another year or one that was shortened can have another distance. It goes into
+      # by-session, "[<session key>]": <laps>, which is also the one to set from the environment: an
+      # environment variable loses the case of a circuit name.
+      by-circuit:
+        "[Austin]": {Race: 56}
+        "[Baku]": {Race: 51}
+        "[Catalunya]": {Race: 66}
+        "[Hungaroring]": {Race: 70}
+        "[Interlagos]": {Race: 71}
+        "[Jeddah]": {Race: 50}
+        "[Kuala Lumpur]": {Race: 56}
+        "[Las Vegas]": {Race: 50}
+        "[Lusail]": {Race: 57}
+        "[Madring]": {Race: 57}
+        "[Melbourne]": {Race: 58}
+        "[Mexico City]": {Race: 71}
+        "[Miami]": {Race: 57, Sprint: 19}
+        "[Monte Carlo]": {Race: 78}
+        "[Montreal]": {Race: 70, Sprint: 23}
+        "[Monza]": {Race: 53}
+        "[Sakhir]": {Race: 57}
+        "[Shanghai]": {Race: 56, Sprint: 19}
+        "[Silverstone]": {Race: 52, Sprint: 17}
+        "[Singapore]": {Race: 62, Sprint: 21}
+        "[Spa-Francorchamps]": {Race: 44}
+        "[Spielberg]": {Race: 71}
+        "[Suzuka]": {Race: 53}
+        "[Yas Marina Circuit]": {Race: 58}
+        "[Zandvoort]": {Race: 72, Sprint: 24}
 
 blob-store:
   local:

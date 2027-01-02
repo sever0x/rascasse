@@ -46,6 +46,7 @@ public class SessionCatalog {
 	private SessionSummary toSummary(SessionIndex.Entry entry) {
 		return new SessionSummary(entry.sessionKey(), entry.year(), entry.country(), entry.circuit(),
 				entry.sessionName(), entry.sessionType(), entry.dateStart(), entry.dateEnd(),
-				servingProperties.getSessions().getScheduledLaps().get(entry.sessionKey()));
+				servingProperties.getSessions().getScheduledLaps()
+						.of(entry.sessionKey(), entry.circuit(), entry.sessionName()));
 	}
 }

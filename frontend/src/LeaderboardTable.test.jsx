@@ -100,6 +100,15 @@ describe('LeaderboardTable', () => {
 		vi.useRealTimers();
 	});
 
+	it('rendersTwentyTwoRowsInsideTheScrollBox', () => {
+		const rows = Array.from({length: 22}, (_, index) => row({driverNumber: index + 1, position: 22 - index}));
+
+		const {container} = render(<LeaderboardTable rows={rows} sessionType="Race"/>);
+
+		const positions = [...container.querySelectorAll('.tower-scroll tbody td.position')].map(td => td.textContent);
+		expect(positions).toEqual(Array.from({length: 22}, (_, index) => String(index + 1)));
+	});
+
 	it('leaderGapIsADash', () => {
 		render(<LeaderboardTable rows={[row({position: 1, gapToLeader: null})]} sessionType="Race"/>);
 		expect(cellOf('VER', 'gap').textContent).toBe('—');
